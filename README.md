@@ -74,44 +74,42 @@ pnpm lint:nodex
 pnpm test
 ```
 
-## Data Ingestion CLIs
+## Unified `dring` CLI & Data Ingestion
 
-### S3 Manifest JSON
+`dring` ships one unified, dataset-agnostic CLI (`pnpm dring <command>`) that consumes the canonical **`dring-rollout-bundle/v1`** format (`packages/shared/src/rollout-bundle.ts`). Any external dataset or experiment output is converted by your own preparation script into a bundle directory:
 
-Register tasks, prompts, models, and pre-rendered slide artifacts from an S3 manifest JSON file:
-
-```bash
-docker compose exec api pnpm --filter @dring/api ingest --file /path/to/manifest.json
+```text
+my-bundle/
+├── bundle.json     # Optional descriptor (format: "dring-rollout-bundle/v1", optional archivePath for zero-copy .tar.gz streaming)
+├── records.jsonl   # One self-contained RolloutBundleRecord JSON object per line (model, task, prompt, artifact, assets[])
+└── assets/         # Referenced local asset files (or omit when bundle.json specifies archivePath)
 ```
 
-Pass `--skip-s3-check` only when importing metadata against an offline S3 fixture.
-
-### Streaming Lark Rollout Tarball Importer (`.tar.gz`)
-
-Import real rollout archives (`metadata.jsonl` + `rollouts/<id>/screenshots/page_0001.jpg`) directly without extracting the full tarball to disk. Streams only selected JPEGs, verifies SHA-256 checksums, parses actual JPEG dimensions, skips already-uploaded S3 keys, and upserts idempotently via `ingestManifest`:
+### Commands
 
 ```bash
-# Dry-run selection across all categories (offline, no DB or API required)
-pnpm --filter @dring/api import:lark-tarball \
-  --file /path/to/lark-slides-single-480422013.tar.gz \
-  --per-category 3 \
-  --dry-run
+# 1. Validate a prepared bundle (schema + optional file existence check)
+pnpm dring validate --input ./bundles/my-dataset --check-files
 
-# Import directly to a remote dring API using ADMIN_API_TOKEN (presigned S3 PUT + /api/admin/ingest)
+# 2. Stream-upload in bounded batches with live progress bar (remote API mode)
 set -a && source .env.prod && set +a
-pnpm --filter @dring/api import:lark-tarball \
-  --file /path/to/lark-slides-single-480422013.tar.gz \
+pnpm dring upload \
+  --input ./bundles/my-dataset \
   --api-url https://dring-api.example.com \
-  --limit-rollouts 10
+  --batch-size 100 \
+  --concurrency 24
 
-# Or import locally against Postgres + RustFS S3 directly
-set -a && source .env && set +a
-pnpm --filter @dring/api import:lark-tarball \
-  --file /path/to/lark-slides-single-480422013.tar.gz \
-  --per-category 3
+# 3. Check remote API health & current counts
+pnpm dring status --api-url https://dring-api.example.com
+
+# 4. Register a pre-uploaded S3 IngestionManifest JSON directly
+pnpm dring ingest --file /path/to/manifest.json [--api-url https://dring-api.example.com] [--skip-s3-check]
 ```
 
-Supported flags: `--api-url <url>`, `--api-token <token>`, `--per-category <N>`, `--limit-packages <N>`, `--limit-rollouts <N>`, `--categories <a,b>`, `--packages <id1,id2>`, `--model-label <name>`, `--include-unmatched`, `--concurrency <N>`, `--dry-run`.
+**How `dring upload` streams large datasets safely**:
+- Flushes in bounded batches (`--batch-size`, default `100`): mints fresh presigned PUT URLs per batch (`POST /api/admin/uploads/presign`, skipping existing S3 keys), uploads assets concurrently (`--concurrency`, default `16`) with SHA-256 verification and exponential-backoff retries (`--retries`, default `3`), auto-detects JPEG/PNG dimensions, and checkpoints metadata via `POST /api/admin/ingest?verifyS3=false`.
+- Supports both extracted filesystem directories and zero-copy `.tar.gz` bundles (`bundle.json` with `archivePath`, streaming the tarball in a single bounded-memory pass).
+- Supports `--offset <N>`, `--limit <N>`, `--no-skip-existing`, `--verify-s3`, and `--dry-run`. Omit `--api-url` to upload directly against local PostgreSQL + RustFS S3.
 
 ## Environment Variables
 

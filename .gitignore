@@ -12,6 +12,9 @@ dist/
 build/
 *.tsbuildinfo
 
+# Local prepared dataset bundles
+bundles/
+
 # Test & coverage
 coverage/
 

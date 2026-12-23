@@ -14,7 +14,7 @@
     "db:migrate": "tsx src/db/migrate.ts",
     "db:seed": "tsx src/cli/seed.ts",
     "ingest": "tsx src/cli/ingest.ts",
-    "import:lark-tarball": "tsx src/cli/import-lark-tarball.ts"
+    "dring": "tsx src/cli/dring.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.782.0",

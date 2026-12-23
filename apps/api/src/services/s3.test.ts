@@ -31,10 +31,10 @@ describe('createS3Service presigning', () => {
     const s3 = createS3Service(config);
 
     const url = await s3.getPresignedPutUrl({
-      key: '/artifacts/lark/test/page_0001.jpg',
+      key: '/artifacts/sample/test/page_0001.jpg',
       contentType: 'image/jpeg',
     });
-    expect(url).toContain('https://s3.us-west-004.backblazeb2.com/kyles-dring/artifacts/lark/test/page_0001.jpg');
+    expect(url).toContain('https://s3.us-west-004.backblazeb2.com/kyles-dring/artifacts/sample/test/page_0001.jpg');
     expect(url).toContain('X-Amz-Signature=');
     expect(url).not.toContain('x-amz-checksum-');
 

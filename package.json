@@ -18,6 +18,7 @@
     "db:generate": "pnpm --filter @dring/api db:generate",
     "db:migrate": "pnpm --filter @dring/api db:migrate",
     "db:seed": "pnpm --filter @dring/api db:seed",
+    "dring": "pnpm --filter @dring/api dring",
     "ingest": "pnpm --filter @dring/api ingest",
     "docker:up": "docker compose up --build",
     "docker:down": "docker compose down",

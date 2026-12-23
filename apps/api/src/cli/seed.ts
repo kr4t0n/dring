@@ -1,11 +1,33 @@
-import type { IngestionManifest, UserRole } from '@dring/shared';
+import {
+  mapCanonicalToRawChoice,
+  type CanonicalOverallChoice,
+  type DimensionScores,
+  type IngestionManifest,
+  type UserRole,
+} from '@dring/shared';
 import { eq } from 'drizzle-orm';
 import { loadConfig } from '../config.js';
 import { createDbConnection, type DbClient } from '../db/index.js';
-import { userRoles, users } from '../db/schema.js';
+import {
+  annotations,
+  artifacts,
+  matches,
+  matchPairs,
+  models,
+  ticketItems,
+  ticketReviews,
+  tickets,
+  userRoles,
+  users,
+} from '../db/schema.js';
 import { ensureDefaultSlidesRubric, ingestManifest } from '../services/ingest.js';
 import { hashPassword } from '../services/password.js';
 import { createS3Service, type S3Service } from '../services/s3.js';
+import {
+  buildCanonicalMatchPairs,
+  createRng,
+  splitMatchPairsIntoTickets,
+} from '../services/ticket-splitter.js';
 import { renderSyntheticSlideSvg } from './slide-svg-generator.js';
 
 const SEED_USERS: Array<{ email: string; name: string; roles: UserRole[] }> = [
@@ -213,11 +235,267 @@ export async function seedDatabase(db: DbClient, s3: S3Service): Promise<{
   }
 
   const result = await ingestManifest(db, s3, manifest, { verifyS3Objects: true });
+
+  // Seed a sample active match with overlapped & swapped tickets if none exists yet
+  const existingMatches = await db
+    .select({ id: matches.id })
+    .from(matches)
+    .where(eq(matches.name, 'Slides Editorial Benchmark — Round 1'))
+    .limit(1);
+
+  if (existingMatches.length === 0) {
+    await seedSampleMatchAndTickets(db, rubricId);
+  }
+
   return {
     usersSeeded: SEED_USERS.length,
     rubricId,
     artifactsSeeded: result.artifactsUpserted,
   };
+}
+
+const MODEL_STRENGTH: Record<string, number> = {
+  'Atelier-Pro-4': 1.45,
+  'Prism-Slide-v2': 1.15,
+  'Canvas-Nova': 0.85,
+  'DeckCraft-Lite': 0.45,
+};
+
+async function seedSampleMatchAndTickets(db: DbClient, rubricId: string): Promise<void> {
+  const allUsers = await db.select().from(users);
+  const userByEmail = new Map(allUsers.map((u) => [u.email, u.id]));
+  const adminId = userByEmail.get('admin@dring.local') ?? null;
+  const ann1 = userByEmail.get('annotator1@dring.local')!;
+  const ann2 = userByEmail.get('annotator2@dring.local')!;
+  const rev1 = userByEmail.get('reviewer1@dring.local')!;
+
+  const allArtifacts = await db.select().from(artifacts);
+  const allModels = await db.select().from(models);
+  const modelNameById = new Map(allModels.map((m) => [m.id, m.name]));
+  const artifactModelName = new Map(
+    allArtifacts.map((a) => [a.id, modelNameById.get(a.modelId) ?? 'unknown']),
+  );
+
+  const canonicalPairs = buildCanonicalMatchPairs(
+    allArtifacts.map((a) => ({
+      id: a.id,
+      taskId: a.taskId,
+      promptId: a.promptId,
+      modelId: a.modelId,
+      trial: a.trial,
+      domain: a.domain,
+    })),
+    {
+      matchType: 'multi_model_pool',
+      includeSameModelTrials: true,
+      maxPairs: 24,
+    },
+  );
+
+  const splitConfig = {
+    ticketSize: 8,
+    overlapCount: 2,
+    positionSwapRatio: 0.5,
+    intraRepeatRatio: 0.15,
+    seed: 20261223,
+  };
+
+  const rng = createRng(777);
+
+  await db.transaction(async (tx) => {
+    const [match] = await tx
+      .insert(matches)
+      .values({
+        name: 'Slides Editorial Benchmark — Round 1',
+        description:
+          'Seeded cross-domain slide evaluation comparing 4 models (plus Prism-Slide-v2 trial variance) with 2x annotator overlap and balanced AB/BA position swapping.',
+        category: 'slides',
+        rubricTemplateId: rubricId,
+        matchType: 'multi_model_pool',
+        splitConfig,
+        status: 'active',
+        createdBy: adminId,
+      })
+      .returning();
+
+    if (!match) return;
+
+    const insertedPairs = await tx
+      .insert(matchPairs)
+      .values(
+        canonicalPairs.map((p) => ({
+          matchId: match.id,
+          taskId: p.taskId,
+          promptId: p.promptId,
+          artifactAId: p.artifactAId,
+          artifactBId: p.artifactBId,
+        })),
+      )
+      .returning();
+
+    const pairById = new Map(insertedPairs.map((p) => [p.id, p]));
+    const splitPlan = splitMatchPairsIntoTickets(
+      insertedPairs.map((p) => p.id),
+      splitConfig,
+    );
+
+    const now = new Date();
+    const notesPool = [
+      'Cleaner typographic hierarchy and stronger figure-ground contrast on slide 2.',
+      'Layout spacing is noticeably calmer; metric callouts read effortlessly.',
+      'Better prompt adherence across all four slides with cohesive visual rhythm.',
+      'Comparable content fidelity, slight edge on whitespace discipline and cover framing.',
+    ];
+
+    const usedPairsByAnnotator = new Map<string, Set<string>>([
+      [ann1, new Set()],
+      [ann2, new Set()],
+    ]);
+
+    const pickNonOverlappingAnnotator = (
+      pairIds: string[],
+      preferredOrder: string[],
+    ): string | null => {
+      for (const candidate of preferredOrder) {
+        const used = usedPairsByAnnotator.get(candidate)!;
+        if (!pairIds.some((id) => used.has(id))) {
+          for (const id of pairIds) used.add(id);
+          return candidate;
+        }
+      }
+      return null;
+    };
+
+    for (let idx = 0; idx < splitPlan.tickets.length; idx++) {
+      const planned = splitPlan.tickets[idx]!;
+      const basePairIds = planned.items
+        .filter((i) => !i.isConsistencyCheck)
+        .map((i) => i.matchPairId);
+
+      // Layer 0 tickets go to ann1, Layer 1 tickets go to ann2 -> guaranteed zero self-overlap & high cross-annotator overlap!
+      const layerOwner = planned.layerIndex === 0 ? ann1 : ann2;
+      let annotatorId: string | null = null;
+      let reviewerId: string | null = null;
+      let status: 'open' | 'assigned' | 'submitted' | 'approved' = 'open';
+
+      // Tickets 0,1 (Layer 0) & Tickets 3,4 (Layer 1) -> approved (strong cross-annotator overlap!)
+      // Ticket 2 (Layer 0) -> assigned to ann1 (ready to annotate live!)
+      // Ticket 5 (Layer 1) -> submitted by ann2 (ready for reviewer1!)
+      const ticketInLayer = idx % splitPlan.summary.ticketsPerLayer;
+      if (ticketInLayer < 2) {
+        annotatorId = pickNonOverlappingAnnotator(basePairIds, [layerOwner]);
+        if (annotatorId) {
+          reviewerId = rev1;
+          status = 'approved';
+        }
+      } else if (planned.layerIndex === 0) {
+        annotatorId = pickNonOverlappingAnnotator(basePairIds, [layerOwner]);
+        if (annotatorId) {
+          status = 'assigned';
+        }
+      } else {
+        annotatorId = pickNonOverlappingAnnotator(basePairIds, [layerOwner]);
+        if (annotatorId) {
+          status = 'submitted';
+        }
+      }
+
+      const [ticket] = await tx
+        .insert(tickets)
+        .values({
+          matchId: match.id,
+          sequenceNumber: planned.sequenceNumber,
+          annotatorId,
+          reviewerId,
+          status,
+          revision: 1,
+          assignedAt: annotatorId ? now : null,
+          submittedAt: status === 'submitted' || status === 'approved' ? now : null,
+          reviewedAt: status === 'approved' ? now : null,
+        })
+        .returning();
+
+      if (!ticket) continue;
+
+      const insertedItems = await tx
+        .insert(ticketItems)
+        .values(
+          planned.items.map((item) => ({
+            ticketId: ticket.id,
+            matchPairId: item.matchPairId,
+            itemOrder: item.itemOrder,
+            displayOrder: item.displayOrder,
+            isConsistencyCheck: item.isConsistencyCheck,
+          })),
+        )
+        .returning();
+
+      if ((status === 'approved' || status === 'submitted') && annotatorId) {
+        for (const item of insertedItems) {
+          const pair = pairById.get(item.matchPairId);
+          if (!pair) continue;
+
+          const modelA = artifactModelName.get(pair.artifactAId) ?? '';
+          const modelB = artifactModelName.get(pair.artifactBId) ?? '';
+          const sA = MODEL_STRENGTH[modelA] ?? 0.8;
+          const sB = MODEL_STRENGTH[modelB] ?? 0.8;
+          const probA = 1 / (1 + Math.exp(-(sA - sB) * 2.4));
+
+          const roll = rng();
+          let canonicalOverall: CanonicalOverallChoice;
+          if (Math.abs(sA - sB) < 0.15 && roll > 0.35 && roll < 0.65) {
+            canonicalOverall = 'tie';
+          } else {
+            canonicalOverall = roll < probA ? 'A' : 'B';
+          }
+
+          const rawOverall = mapCanonicalToRawChoice(canonicalOverall, item.displayOrder);
+          const sign = canonicalOverall === 'A' ? -1 : canonicalOverall === 'B' ? 1 : 0;
+
+          const canonicalDims: DimensionScores = {
+            visual_aesthetics: sign === 0 ? 0 : sign * (rng() < 0.45 ? 2 : 1),
+            layout_hierarchy: sign === 0 ? (rng() < 0.5 ? 0 : 1) : sign * (rng() < 0.4 ? 2 : 1),
+            content_fidelity: sign === 0 ? 0 : rng() < 0.25 ? 0 : sign,
+            coherence_flow: sign === 0 ? 0 : sign * (rng() < 0.35 ? 2 : 1),
+          };
+
+          const rawDims: DimensionScores = {};
+          for (const [k, v] of Object.entries(canonicalDims)) {
+            rawDims[k] = item.displayOrder === 'AB' ? v : v === 0 ? 0 : -v;
+          }
+
+          await tx.insert(annotations).values({
+            ticketItemId: item.id,
+            ticketId: ticket.id,
+            matchId: match.id,
+            matchPairId: item.matchPairId,
+            annotatorId,
+            revision: 1,
+            rawOverallChoice: rawOverall,
+            canonicalOverallChoice: canonicalOverall,
+            rawDimensionScores: rawDims,
+            canonicalDimensionScores: canonicalDims,
+            note: notesPool[Math.floor(rng() * notesPool.length)]!,
+            timeSpentMs: Math.round(18_000 + rng() * 34_000),
+            isDraft: false,
+            updatedAt: now,
+            submittedAt: now,
+          });
+        }
+
+        if (status === 'approved') {
+          await tx.insert(ticketReviews).values({
+            ticketId: ticket.id,
+            revision: 1,
+            reviewerId: rev1,
+            decision: 'approved',
+            summaryComment: 'Consistent rubric alignment and clear slide-specific notes.',
+            itemFeedback: {},
+          });
+        }
+      }
+    }
+  });
 }
 
 const isMain = process.argv[1]?.endsWith('seed.ts') || process.argv[1]?.endsWith('seed.js');

@@ -5,6 +5,9 @@ import { type DbConnection, createDbConnection } from './db/index.js';
 import { registerAuthPlugin } from './plugins/auth.js';
 import { registerArtifactRoutes } from './routes/artifacts.js';
 import { registerAuthRoutes } from './routes/auth.js';
+import { registerMatchRoutes } from './routes/matches.js';
+import { registerReviewRoutes } from './routes/reviews.js';
+import { registerTicketRoutes } from './routes/tickets.js';
 import { registerUserRoutes } from './routes/users.js';
 import { type S3Service, createS3Service } from './services/s3.js';
 
@@ -42,6 +45,9 @@ export async function buildApp(options?: {
   registerAuthRoutes(app, config, dbConn.db);
   registerUserRoutes(app, dbConn.db);
   registerArtifactRoutes(app, dbConn.db, s3);
+  registerMatchRoutes(app, dbConn.db);
+  registerTicketRoutes(app, dbConn.db, s3);
+  registerReviewRoutes(app, dbConn.db, s3);
 
   app.addHook('onClose', async () => {
     await dbConn.close();

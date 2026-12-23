@@ -1,0 +1,277 @@
+import { SubmitReviewRequestSchema } from '@dring/shared';
+import { and, desc, eq, inArray, ne } from 'drizzle-orm';
+import type { FastifyInstance } from 'fastify';
+import type { DbClient } from '../db/index.js';
+import {
+  annotations,
+  matches,
+  ticketItems,
+  ticketReviews,
+  tickets,
+  users,
+} from '../db/schema.js';
+import { requireAnyRole } from '../plugins/auth.js';
+import type { S3Service } from '../services/s3.js';
+import { buildBlindTicketWorkspace } from './tickets.js';
+
+function median(values: number[]): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  if (sorted.length % 2 === 1) {
+    return sorted[mid]!;
+  }
+  return Math.round(((sorted[mid - 1]! + sorted[mid]!) / 2) * 10) / 10;
+}
+
+export function registerReviewRoutes(
+  app: FastifyInstance,
+  db: DbClient,
+  s3: S3Service,
+): void {
+  app.get('/api/tickets/review', async (request, reply) => {
+    const caller = requireAnyRole(request, reply, ['reviewer', 'admin']);
+    if (!caller) return;
+
+    const rows = await db
+      .select({
+        ticket: tickets,
+        match: matches,
+        annotator: {
+          id: users.id,
+          name: users.name,
+          email: users.email,
+        },
+      })
+      .from(tickets)
+      .innerJoin(matches, eq(tickets.matchId, matches.id))
+      .leftJoin(users, eq(tickets.annotatorId, users.id))
+      .where(
+        and(
+          inArray(tickets.status, ['submitted', 'in_review', 'approved', 'rejected']),
+          ne(tickets.annotatorId, caller.id),
+        ),
+      )
+      .orderBy(desc(tickets.submittedAt));
+
+    const ticketIds = rows.map((r) => r.ticket.id);
+    const [itemsRaw, annsRaw] =
+      ticketIds.length > 0
+        ? await Promise.all([
+            db
+              .select({ ticketId: ticketItems.ticketId })
+              .from(ticketItems)
+              .where(inArray(ticketItems.ticketId, ticketIds)),
+            db
+              .select({
+                ticketId: annotations.ticketId,
+                revision: annotations.revision,
+                rawOverallChoice: annotations.rawOverallChoice,
+                timeSpentMs: annotations.timeSpentMs,
+              })
+              .from(annotations)
+              .where(inArray(annotations.ticketId, ticketIds)),
+          ])
+        : [[], []];
+
+    const itemCountByTicket = new Map<string, number>();
+    for (const row of itemsRaw) {
+      itemCountByTicket.set(row.ticketId, (itemCountByTicket.get(row.ticketId) ?? 0) + 1);
+    }
+
+    const annsByTicketRev = new Map<string, typeof annsRaw>();
+    for (const ann of annsRaw) {
+      const k = `${ann.ticketId}::${ann.revision}`;
+      const list = annsByTicketRev.get(k) ?? [];
+      list.push(ann);
+      annsByTicketRev.set(k, list);
+    }
+
+    return reply.send({
+      tickets: rows.map(({ ticket, match, annotator }) => {
+        const revForStats = ticket.status === 'rejected' ? Math.max(1, ticket.revision - 1) : ticket.revision;
+        const anns = annsByTicketRev.get(`${ticket.id}::${revForStats}`) ?? [];
+        const leftCount = anns.filter((a) => a.rawOverallChoice === 'left').length;
+        const rightCount = anns.filter((a) => a.rawOverallChoice === 'right').length;
+        const medianMs = median(anns.map((a) => a.timeSpentMs));
+
+        return {
+          id: ticket.id,
+          matchId: ticket.matchId,
+          matchName: match.name,
+          sequenceNumber: ticket.sequenceNumber,
+          status: ticket.status,
+          revision: ticket.revision,
+          annotator,
+          totalItems: itemCountByTicket.get(ticket.id) ?? 0,
+          medianTimeMs: medianMs,
+          leftRightRatio: {
+            left: leftCount,
+            right: rightCount,
+            other: anns.length - leftCount - rightCount,
+          },
+          submittedAt: ticket.submittedAt,
+          reviewedAt: ticket.reviewedAt,
+        };
+      }),
+    });
+  });
+
+  app.get<{ Params: { id: string } }>('/api/reviews/tickets/:id', async (request, reply) => {
+    const caller = requireAnyRole(request, reply, ['reviewer', 'admin']);
+    if (!caller) return;
+
+    const workspace = await buildBlindTicketWorkspace(db, s3, request.params.id);
+    if (!workspace) {
+      return reply.code(404).send({ error: 'Ticket not found' });
+    }
+    if (workspace.ticket.annotatorId === caller.id && !caller.roles.includes('admin')) {
+      return reply.code(403).send({ error: 'Conflict of interest: you cannot review your own ticket' });
+    }
+
+    const [annotator] = workspace.ticket.annotatorId
+      ? await db
+          .select({ id: users.id, name: users.name, email: users.email })
+          .from(users)
+          .where(eq(users.id, workspace.ticket.annotatorId))
+          .limit(1)
+      : [];
+
+    const reviewsHistory = await db
+      .select({
+        id: ticketReviews.id,
+        revision: ticketReviews.revision,
+        decision: ticketReviews.decision,
+        summaryComment: ticketReviews.summaryComment,
+        itemFeedback: ticketReviews.itemFeedback,
+        createdAt: ticketReviews.createdAt,
+        reviewerName: users.name,
+      })
+      .from(ticketReviews)
+      .innerJoin(users, eq(ticketReviews.reviewerId, users.id))
+      .where(eq(ticketReviews.ticketId, workspace.ticket.id))
+      .orderBy(desc(ticketReviews.revision));
+
+    const times = workspace.items
+      .map((i) => i.annotation?.timeSpentMs ?? 0)
+      .filter((t) => t > 0);
+    const leftCount = workspace.items.filter((i) => i.annotation?.rawOverallChoice === 'left').length;
+    const rightCount = workspace.items.filter((i) => i.annotation?.rawOverallChoice === 'right').length;
+
+    return reply.send({
+      ...workspace,
+      annotator: annotator ?? null,
+      reviewStats: {
+        medianTimeMs: median(times),
+        leftCount,
+        rightCount,
+        tieOrBothBadCount: workspace.items.length - leftCount - rightCount,
+      },
+      reviewsHistory,
+    });
+  });
+
+  app.post<{ Params: { id: string } }>('/api/reviews/tickets/:id', async (request, reply) => {
+    const caller = requireAnyRole(request, reply, ['reviewer', 'admin']);
+    if (!caller) return;
+
+    const parsed = SubmitReviewRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply
+        .code(400)
+        .send({ error: 'Invalid review payload', details: parsed.error.flatten() });
+    }
+
+    const [ticket] = await db
+      .select()
+      .from(tickets)
+      .where(eq(tickets.id, request.params.id))
+      .limit(1);
+    if (!ticket) {
+      return reply.code(404).send({ error: 'Ticket not found' });
+    }
+    if (ticket.annotatorId === caller.id) {
+      return reply.code(403).send({
+        error: 'Conflict of interest: a reviewer cannot approve or reject their own annotations.',
+      });
+    }
+    if (!['submitted', 'in_review'].includes(ticket.status)) {
+      return reply.code(409).send({
+        error: `Ticket in status "${ticket.status}" is not awaiting review`,
+      });
+    }
+
+    const now = new Date();
+    const result = await db.transaction(async (tx) => {
+      const [review] = await tx
+        .insert(ticketReviews)
+        .values({
+          ticketId: ticket.id,
+          revision: ticket.revision,
+          reviewerId: caller.id,
+          decision: parsed.data.decision,
+          summaryComment: parsed.data.summaryComment.trim(),
+          itemFeedback: parsed.data.itemFeedback,
+        })
+        .returning();
+
+      if (parsed.data.decision === 'approved') {
+        const [updatedTicket] = await tx
+          .update(tickets)
+          .set({
+            status: 'approved',
+            reviewerId: caller.id,
+            reviewedAt: now,
+          })
+          .where(eq(tickets.id, ticket.id))
+          .returning();
+
+        return { ticket: updatedTicket, review };
+      }
+
+      // Rejected (no override): increment revision and carry forward previous answers as editable drafts
+      const nextRevision = ticket.revision + 1;
+      const previousAnnotations = await tx
+        .select()
+        .from(annotations)
+        .where(and(eq(annotations.ticketId, ticket.id), eq(annotations.revision, ticket.revision)));
+
+      if (previousAnnotations.length > 0) {
+        await tx.insert(annotations).values(
+          previousAnnotations.map((prev) => ({
+            ticketItemId: prev.ticketItemId,
+            ticketId: prev.ticketId,
+            matchId: prev.matchId,
+            matchPairId: prev.matchPairId,
+            annotatorId: prev.annotatorId,
+            revision: nextRevision,
+            rawOverallChoice: prev.rawOverallChoice,
+            canonicalOverallChoice: prev.canonicalOverallChoice,
+            rawDimensionScores: prev.rawDimensionScores,
+            canonicalDimensionScores: prev.canonicalDimensionScores,
+            note: prev.note,
+            timeSpentMs: prev.timeSpentMs,
+            isDraft: true,
+            updatedAt: now,
+            submittedAt: null,
+          })),
+        );
+      }
+
+      const [updatedTicket] = await tx
+        .update(tickets)
+        .set({
+          status: 'rejected',
+          reviewerId: caller.id,
+          revision: nextRevision,
+          reviewedAt: now,
+        })
+        .where(eq(tickets.id, ticket.id))
+        .returning();
+
+      return { ticket: updatedTicket, review };
+    });
+
+    return reply.code(201).send(result);
+  });
+}

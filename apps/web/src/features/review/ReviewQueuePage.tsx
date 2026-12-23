@@ -15,59 +15,58 @@ import {
   TableRow,
 } from '../../components/nodex/table/component';
 import { apiRequest, type ReviewQueueTicketDto } from '../../lib/api';
-
-function formatSeconds(ms: number): string {
-  if (!ms || ms <= 0) return '—';
-  return `${Math.round(ms / 1000)}s`;
-}
+import { useI18n } from '../../lib/i18n';
 
 export function ReviewQueuePage() {
   const navigate = useNavigate();
+  const { t, tTicketStatus } = useI18n();
 
   const queueQuery = useQuery({
     queryKey: ['tickets', 'review'],
     queryFn: () => apiRequest<{ tickets: ReviewQueueTicketDto[] }>('/api/tickets/review'),
   });
 
+  function formatSeconds(ms: number): string {
+    if (!ms || ms <= 0) return '—';
+    return t('common.secondsShort', { sec: Math.round(ms / 1000) });
+  }
+
   const tickets = queueQuery.data?.tickets ?? [];
-  const awaiting = tickets.filter((t) => ['submitted', 'in_review'].includes(t.status));
-  const completed = tickets.filter((t) => ['approved', 'rejected'].includes(t.status));
+  const awaiting = tickets.filter((tk) => ['submitted', 'in_review'].includes(tk.status));
+  const completed = tickets.filter((tk) => ['approved', 'rejected'].includes(tk.status));
 
   return (
     <div className="space-y-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-[9.5px] font-medium uppercase tracking-[0.08em] text-muted">
-            Quality Assurance · Blind Review
+            {t('review.kicker')}
           </p>
           <h1 className="mt-1 text-[22px] font-extrabold tracking-[-0.02em] text-ink">
-            Ticket Review Queue
+            {t('review.heading')}
           </h1>
         </div>
         <Button variant="outline" onClick={() => void queueQuery.refetch()}>
-          Refresh Queue
+          {t('review.refreshQueue')}
         </Button>
       </div>
 
       {queueQuery.isLoading ? (
-        <p className="text-muted">Loading review queue...</p>
+        <p className="text-muted">{t('review.loading')}</p>
       ) : tickets.length === 0 ? (
-        <EmptyState
-          title="No submitted tickets to review"
-          hint="Tickets appear here as soon as annotators complete and submit their assigned pairs."
-        />
+        <EmptyState title={t('review.emptyTitle')} hint={t('review.emptyHint')} />
       ) : (
         <div className="space-y-8">
           <section className="space-y-4">
             <div className="flex items-center gap-2">
               <h2 className="text-[13px] font-bold uppercase tracking-[0.06em] text-ink">
-                Awaiting Review
+                {t('review.awaitingReview')}
               </h2>
               <Badge variant="solid">{awaiting.length}</Badge>
             </div>
 
             {awaiting.length === 0 ? (
-              <EmptyState quiet title="All submitted tickets have been reviewed" />
+              <EmptyState quiet title={t('review.allReviewedTitle')} />
             ) : (
               <div className="grid grid-cols-1 gap-grid-gap md:grid-cols-2">
                 {awaiting.map((ticket) => (
@@ -75,25 +74,36 @@ export function ReviewQueuePage() {
                     <div className="flex items-start justify-between gap-3">
                       <div>
                         <CardTitle>
-                          Ticket #{ticket.sequenceNumber} · {ticket.matchName}
+                          {t('common.ticketNumber', { num: ticket.sequenceNumber })} ·{' '}
+                          {ticket.matchName}
                         </CardTitle>
                         <CardSubtitle>
-                          Annotator: {ticket.annotator?.name ?? 'Unknown'} · Rev {ticket.revision}
+                          {t('review.annotatorRevMeta', {
+                            name: ticket.annotator?.name ?? t('common.unknown'),
+                            rev: ticket.revision,
+                          })}
                         </CardSubtitle>
                       </div>
-                      <Status state="working">{ticket.status}</Status>
+                      <Status state="working">{tTicketStatus(ticket.status)}</Status>
                     </div>
                     <CardBody className="space-y-4">
                       <div className="flex flex-wrap items-center gap-4 text-[11px] text-muted">
-                        <span>{ticket.totalItems} pairs</span>
-                        <span>Median {formatSeconds(ticket.medianTimeMs)}/pair</span>
+                        <span>{t('review.pairsCount', { count: ticket.totalItems })}</span>
                         <span>
-                          L/R/Other: {ticket.leftRightRatio.left}/{ticket.leftRightRatio.right}/
-                          {ticket.leftRightRatio.other}
+                          {t('review.medianPerPair', {
+                            time: formatSeconds(ticket.medianTimeMs),
+                          })}
+                        </span>
+                        <span>
+                          {t('review.lrOtherInline', {
+                            left: ticket.leftRightRatio.left,
+                            right: ticket.leftRightRatio.right,
+                            other: ticket.leftRightRatio.other,
+                          })}
                         </span>
                       </div>
                       <Button onClick={() => navigate(`/review/${ticket.id}`)}>
-                        Inspect Ticket
+                        {t('review.inspectTicket')}
                       </Button>
                     </CardBody>
                   </Card>
@@ -106,42 +116,42 @@ export function ReviewQueuePage() {
             <section className="space-y-4">
               <Rule />
               <h2 className="text-[13px] font-bold uppercase tracking-[0.06em] text-muted">
-                Recently Reviewed
+                {t('review.recentlyReviewed')}
               </h2>
               <div className="overflow-x-auto">
                 <Table interactive>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Ticket</TableHead>
-                      <TableHead>Match</TableHead>
-                      <TableHead>Annotator</TableHead>
-                      <TableHead numeric>Rev</TableHead>
-                      <TableHead numeric>Median Time</TableHead>
-                      <TableHead>L / R / Other</TableHead>
-                      <TableHead>Status</TableHead>
+                      <TableHead>{t('review.colTicket')}</TableHead>
+                      <TableHead>{t('review.colMatch')}</TableHead>
+                      <TableHead>{t('review.colAnnotator')}</TableHead>
+                      <TableHead numeric>{t('review.colRev')}</TableHead>
+                      <TableHead numeric>{t('review.colMedianTime')}</TableHead>
+                      <TableHead>{t('review.colLrOther')}</TableHead>
+                      <TableHead>{t('review.colStatus')}</TableHead>
                       <TableHead />
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {completed.map((t) => (
-                      <TableRow key={t.id}>
-                        <TableCell>#{t.sequenceNumber}</TableCell>
-                        <TableCell>{t.matchName}</TableCell>
-                        <TableCell>{t.annotator?.name ?? '—'}</TableCell>
-                        <TableCell numeric>{t.revision}</TableCell>
-                        <TableCell numeric>{formatSeconds(t.medianTimeMs)}</TableCell>
+                    {completed.map((tk) => (
+                      <TableRow key={tk.id}>
+                        <TableCell>#{tk.sequenceNumber}</TableCell>
+                        <TableCell>{tk.matchName}</TableCell>
+                        <TableCell>{tk.annotator?.name ?? '—'}</TableCell>
+                        <TableCell numeric>{tk.revision}</TableCell>
+                        <TableCell numeric>{formatSeconds(tk.medianTimeMs)}</TableCell>
                         <TableCell>
-                          {t.leftRightRatio.left} / {t.leftRightRatio.right} /{' '}
-                          {t.leftRightRatio.other}
+                          {tk.leftRightRatio.left} / {tk.leftRightRatio.right} /{' '}
+                          {tk.leftRightRatio.other}
                         </TableCell>
                         <TableCell>
-                          <Status state={t.status === 'approved' ? 'done' : 'failed'}>
-                            {t.status}
+                          <Status state={tk.status === 'approved' ? 'done' : 'failed'}>
+                            {tTicketStatus(tk.status)}
                           </Status>
                         </TableCell>
                         <TableCell numeric>
-                          <Button variant="quiet" onClick={() => navigate(`/review/${t.id}`)}>
-                            View
+                          <Button variant="quiet" onClick={() => navigate(`/review/${tk.id}`)}>
+                            {t('common.view')}
                           </Button>
                         </TableCell>
                       </TableRow>

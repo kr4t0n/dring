@@ -25,9 +25,11 @@ import {
   type MatchListItemDto,
 } from '../../lib/api';
 import { useAuth } from '../../lib/auth-context';
+import { useI18n } from '../../lib/i18n';
 
 export function BenchmarkPage() {
   const { hasRole } = useAuth();
+  const { t, tRubricDimension } = useI18n();
   const isAdmin = hasRole('admin');
 
   const [domain, setDomain] = useState('');
@@ -79,12 +81,12 @@ export function BenchmarkPage() {
   const parallelDimensions = useMemo(() => {
     if (!data) return [];
     return data.dimensions.map((d) => ({
-      label: d.label.split(' ')[0] ?? d.label,
+      label: tRubricDimension(d.key, d.label).shortLabel,
       min: -2,
       max: 2,
       scored: true,
     }));
-  }, [data]);
+  }, [data, tRubricDimension]);
 
   const parallelData = useMemo(() => {
     if (!data) return [];
@@ -103,21 +105,21 @@ export function BenchmarkPage() {
       <header className="flex flex-wrap items-end justify-between gap-4 border-b border-grid pb-5">
         <div>
           <p className="text-[9.5px] font-medium uppercase tracking-[0.14em] text-muted">
-            Viewer · Official Benchmark
+            {t('benchmark.kicker')}
           </p>
           <h1 className="mt-1 text-[28px] font-bold tracking-[-0.025em] text-ink">
-            Model Design Leaderboard
+            {t('benchmark.heading')}
           </h1>
         </div>
 
         <div className="flex flex-wrap items-end gap-3">
           <Select
-            label="Domain"
+            label={t('common.domain')}
             value={domain}
             onChange={(e) => setDomain(e.target.value)}
             autoWidth
           >
-            <option value="">All domains</option>
+            <option value="">{t('common.allDomains')}</option>
             {(filtersQuery.data?.domains ?? []).map((d) => (
               <option key={d} value={d}>
                 {d}
@@ -126,12 +128,12 @@ export function BenchmarkPage() {
           </Select>
 
           <Select
-            label="Match"
+            label={t('common.match')}
             value={matchId}
             onChange={(e) => setMatchId(e.target.value)}
             autoWidth
           >
-            <option value="">All matches</option>
+            <option value="">{t('common.allMatches')}</option>
             {(matchesQuery.data?.matches ?? []).map((m) => (
               <option key={m.id} value={m.id}>
                 {m.name}
@@ -142,7 +144,7 @@ export function BenchmarkPage() {
           {isAdmin && (
             <div className="pb-1">
               <Switch
-                label="Include unapproved"
+                label={t('benchmark.includeUnapproved')}
                 checked={includeUnapproved}
                 onChange={(e) => setIncludeUnapproved(e.target.checked)}
               />
@@ -152,64 +154,65 @@ export function BenchmarkPage() {
       </header>
 
       {benchmarkQuery.error && (
-        <Alert severity="important" title="Failed to load benchmark">
+        <Alert severity="important" title={t('benchmark.loadErrorTitle')}>
           {benchmarkQuery.error instanceof Error
             ? benchmarkQuery.error.message
-            : 'Unexpected error loading benchmark statistics.'}
+            : t('benchmark.loadErrorFallback')}
         </Alert>
       )}
 
       {benchmarkQuery.isLoading ? (
-        <p className="text-muted">Computing Bradley-Terry ratings and confidence intervals...</p>
+        <p className="text-muted">{t('benchmark.loading')}</p>
       ) : !data || data.leaderboard.length === 0 ? (
-        <EmptyState
-          title="No approved benchmark evaluations yet"
-          hint="Benchmark rankings populate automatically once blind tickets pass reviewer approval."
-        />
+        <EmptyState title={t('benchmark.emptyTitle')} hint={t('benchmark.emptyHint')} />
       ) : (
         <>
           <StatGroup variant="ruled">
             <Stat
-              label="Evaluations"
+              label={t('benchmark.statEvaluations')}
               value={String(data.summary.totalApprovedComparisons)}
               note={
                 data.summary.includeUnapproved
-                  ? 'Including pending review'
-                  : 'Reviewer-approved only'
+                  ? t('benchmark.statIncludingPending')
+                  : t('benchmark.statApprovedOnly')
               }
             />
             <Stat
-              label="Unique Pairs"
+              label={t('benchmark.statUniquePairs')}
               value={String(data.summary.uniquePairsEvaluated)}
-              note="Canonical A/B pairs"
+              note={t('benchmark.statCanonicalPairs')}
             />
             <Stat
-              label="Models Ranked"
+              label={t('benchmark.statModelsRanked')}
               value={String(data.summary.modelsRanked)}
-              note="Bradley-Terry MLE"
+              note={t('benchmark.statBradleyTerry')}
             />
             <Stat
-              label="Domains"
+              label={t('benchmark.statDomains')}
               value={String(data.summary.domainsCovered)}
-              note={domain ? `Filtered: ${domain}` : 'Across all domains'}
+              note={
+                domain
+                  ? t('benchmark.statFilteredDomain', { domain })
+                  : t('benchmark.statAcrossDomains')
+              }
             />
           </StatGroup>
 
           {/* Leaderboard Table + Elo 95% CI Range Capsules */}
           <section className="grid grid-cols-1 gap-grid-gap xl:grid-cols-12">
             <Card className="xl:col-span-7">
-              <CardTitle>Bradley-Terry / Elo Standings</CardTitle>
+              <CardTitle>{t('benchmark.standingsTitle')}</CardTitle>
               <CardBody className="mt-4 overflow-x-auto">
                 <Table>
                   <TableHeader>
                     <TableRow>
                       <TableHead className="w-8">#</TableHead>
-                      <TableHead>Model</TableHead>
-                      <TableHead numeric>Elo</TableHead>
-                      <TableHead numeric>95% CI</TableHead>
-                      <TableHead numeric>Win %</TableHead>
-                      <TableHead numeric>W / L / T / BB</TableHead>
-                      <TableHead numeric>N</TableHead>
+                      <TableHead>{t('benchmark.colModel')}</TableHead>
+                      <TableHead numeric>{t('benchmark.colElo')}</TableHead>
+                      <TableHead numeric>{t('benchmark.colCi')}</TableHead>
+                      <TableHead numeric>{t('benchmark.colWinPct')}</TableHead>
+                      <TableHead numeric>{t('benchmark.colWltbb')}</TableHead>
+                      <TableHead numeric>{t('benchmark.colN')}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -238,7 +241,7 @@ export function BenchmarkPage() {
             </Card>
 
             <Card className="xl:col-span-5">
-              <CardTitle>Elo 95% Confidence Intervals</CardTitle>
+              <CardTitle>{t('benchmark.ciTitle')}</CardTitle>
               <CardBody className="mt-2">
                 <RangeCapsules
                   data={eloCapsulesData}
@@ -247,10 +250,14 @@ export function BenchmarkPage() {
                   yTickFormatter={(v) => String(Math.round(v))}
                   formatTooltip={(point) =>
                     point.lowK !== null && point.highK !== null
-                      ? `${point.day} — Elo 95% CI: ${point.lowK} to ${point.highK}`
-                      : `${point.day} — Unavailable`
+                      ? t('benchmark.ciTooltip', {
+                          model: point.day,
+                          low: point.lowK,
+                          high: point.highK,
+                        })
+                      : t('benchmark.ciTooltipUnavailable', { model: point.day })
                   }
-                  aria-label="Model Elo 95% confidence intervals"
+                  aria-label={t('benchmark.ciAria')}
                 />
               </CardBody>
             </Card>
@@ -261,22 +268,35 @@ export function BenchmarkPage() {
           {/* Pairwise Win-Rate Matrix + Multi-Dimensional Rubric Profiles */}
           <section className="grid grid-cols-1 gap-grid-gap xl:grid-cols-12">
             <Card className="xl:col-span-6">
-              <CardTitle>Pairwise Win-Rate Matrix</CardTitle>
+              <CardTitle>{t('benchmark.matrixTitle')}</CardTitle>
               <CardBody className="mt-2">
                 <MatrixHeat
                   features={data.winRateMatrix.models}
                   data={data.winRateMatrix.matrix}
                   bandThresholds={[29, 44, 55, 70]}
                   bandLabels={['1–29%', '30–44%', '45–55%', '56–70%', '71%+']}
-                  legendNote="DASH = SELF-PAIR · DARKER INK = HIGHER ROW MODEL WIN RATE"
+                  legendNote={t('benchmark.matrixLegendNote')}
                   formatTooltip={(rowModel, colModel, value) => {
                     const rIdx = data.winRateMatrix.models.indexOf(rowModel);
                     const cIdx = data.winRateMatrix.models.indexOf(colModel);
                     const cell = data.winRateMatrix.counts[rIdx]?.[cIdx];
-                    if (!cell) return `${rowModel} vs ${colModel} — ${value}%`;
-                    return `${rowModel} vs ${colModel} — ${value}% (${cell.wins}W-${cell.losses}L-${cell.ties}T)`;
+                    if (!cell) {
+                      return t('benchmark.matrixTooltipShort', {
+                        row: rowModel,
+                        col: colModel,
+                        value,
+                      });
+                    }
+                    return t('benchmark.matrixTooltip', {
+                      row: rowModel,
+                      col: colModel,
+                      value,
+                      wins: cell.wins,
+                      losses: cell.losses,
+                      ties: cell.ties,
+                    });
                   }}
-                  aria-label="Pairwise model win-rate heatmap"
+                  aria-label={t('benchmark.matrixAria')}
                 />
 
                 {data.winRateMatrix.models.length > 0 && (
@@ -284,7 +304,7 @@ export function BenchmarkPage() {
                     <Table>
                       <TableHeader>
                         <TableRow>
-                          <TableHead>Row vs Col</TableHead>
+                          <TableHead>{t('benchmark.colRowVsCol')}</TableHead>
                           {data.winRateMatrix.models.map((m) => (
                             <TableHead key={m} numeric>
                               {m}
@@ -319,20 +339,20 @@ export function BenchmarkPage() {
             </Card>
 
             <Card className="xl:col-span-6">
-              <CardTitle>Multi-Dimensional Design Profile</CardTitle>
+              <CardTitle>{t('benchmark.profileTitle')}</CardTitle>
               <CardBody className="mt-2">
                 {hasParallelReadings ? (
                   <ParallelCoords
                     data={parallelData}
                     dimensions={parallelDimensions}
-                    entityLabel="MODEL"
-                    heroLabel="HIGHEST COMPOSITE"
-                    aria-label="Model multi-dimensional rubric profile"
+                    entityLabel={t('benchmark.entityLabel')}
+                    heroLabel={t('benchmark.heroLabel')}
+                    aria-label={t('benchmark.profileAria')}
                   />
                 ) : (
                   <EmptyState
-                    title="Incomplete dimensional profile"
-                    hint="Requires evaluations covering all rubric dimensions across at least one model."
+                    title={t('benchmark.profileEmptyTitle')}
+                    hint={t('benchmark.profileEmptyHint')}
                   />
                 )}
 
@@ -340,10 +360,10 @@ export function BenchmarkPage() {
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>Model</TableHead>
+                        <TableHead>{t('benchmark.colModel')}</TableHead>
                         {data.dimensions.map((d) => (
                           <TableHead key={d.key} numeric>
-                            {d.label}
+                            {tRubricDimension(d.key, d.label).label}
                           </TableHead>
                         ))}
                       </TableRow>
@@ -379,10 +399,10 @@ export function BenchmarkPage() {
           <section className="space-y-4">
             <div>
               <p className="text-[9.5px] font-medium uppercase tracking-[0.14em] text-muted">
-                Domain Stratification
+                {t('benchmark.domainKicker')}
               </p>
               <h2 className="mt-0.5 text-[18px] font-bold tracking-[-0.02em] text-ink">
-                Rankings by Domain
+                {t('benchmark.domainHeading')}
               </h2>
             </div>
 
@@ -390,15 +410,17 @@ export function BenchmarkPage() {
               {data.domainRankings.map((group) => (
                 <Card key={group.domain}>
                   <CardTitle>{group.domain}</CardTitle>
-                  <CardSubtitle>{group.rankings.length} models evaluated</CardSubtitle>
+                  <CardSubtitle>
+                    {t('benchmark.modelsEvaluated', { count: group.rankings.length })}
+                  </CardSubtitle>
                   <CardBody className="mt-3 overflow-x-auto">
                     <Table>
                       <TableHeader>
                         <TableRow>
                           <TableHead className="w-8">#</TableHead>
-                          <TableHead>Model</TableHead>
-                          <TableHead numeric>Win %</TableHead>
-                          <TableHead numeric>N</TableHead>
+                          <TableHead>{t('benchmark.colModel')}</TableHead>
+                          <TableHead numeric>{t('benchmark.colWinPct')}</TableHead>
+                          <TableHead numeric>{t('benchmark.colN')}</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -429,16 +451,16 @@ export function BenchmarkPage() {
             <section className="space-y-4">
               <Rule />
               <Card>
-                <CardTitle>Same-Model Trial Variance</CardTitle>
+                <CardTitle>{t('benchmark.trialVarianceTitle')}</CardTitle>
                 <CardBody className="mt-4 overflow-x-auto">
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>Model</TableHead>
-                        <TableHead numeric>Trial Pairs</TableHead>
-                        <TableHead numeric>Decisive Split</TableHead>
-                        <TableHead numeric>Ties (Consistent)</TableHead>
-                        <TableHead numeric>Both Bad</TableHead>
+                        <TableHead>{t('benchmark.colModel')}</TableHead>
+                        <TableHead numeric>{t('benchmark.colTrialPairs')}</TableHead>
+                        <TableHead numeric>{t('benchmark.colDecisiveSplit')}</TableHead>
+                        <TableHead numeric>{t('benchmark.colTiesConsistent')}</TableHead>
+                        <TableHead numeric>{t('benchmark.colBothBad')}</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>

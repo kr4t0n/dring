@@ -1,5 +1,7 @@
+import type { UserRole } from '@dring/shared';
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { LanguageSwitcher } from '../../components/layout/LanguageSwitcher';
 import { Alert } from '../../components/nodex/alert/component';
 import { Badge } from '../../components/nodex/badge/component';
 import { Button } from '../../components/nodex/button/component';
@@ -8,8 +10,9 @@ import { Input } from '../../components/nodex/input/component';
 import { Rule } from '../../components/nodex/rule/component';
 import { ApiError } from '../../lib/api';
 import { useAuth } from '../../lib/auth-context';
+import { useI18n } from '../../lib/i18n';
 
-const DEV_ACCOUNTS = [
+const DEV_ACCOUNTS: ReadonlyArray<{ email: string; role: UserRole }> = [
   { email: 'annotator1@dring.local', role: 'annotator' },
   { email: 'annotator2@dring.local', role: 'annotator' },
   { email: 'reviewer1@dring.local', role: 'reviewer' },
@@ -19,6 +22,7 @@ const DEV_ACCOUNTS = [
 
 export function LoginPage() {
   const { login } = useAuth();
+  const { t, tRole } = useI18n();
   const navigate = useNavigate();
   const [email, setEmail] = useState('annotator1@dring.local');
   const [password, setPassword] = useState('dring-dev-pass');
@@ -36,26 +40,30 @@ export function LoginPage() {
       else if (user.roles.includes('admin')) navigate('/admin');
       else navigate('/benchmark');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Unable to sign in');
+      setError(err instanceof ApiError ? err.message : t('auth.unableToSignIn'));
     } finally {
       setSubmitting(false);
     }
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-paper px-6 py-12 text-ink">
+    <div className="relative flex min-h-screen items-center justify-center bg-paper px-6 py-12 text-ink">
+      <div className="absolute right-6 top-6">
+        <LanguageSwitcher />
+      </div>
+
       <div className="w-full max-w-[440px]">
         <div className="mb-8">
           <p className="text-[9.5px] font-medium uppercase tracking-[0.08em] text-muted">
-            Design Ring · Blind Evaluation Arena
+            {t('auth.kicker')}
           </p>
           <h1 className="mt-2 text-[22px] font-extrabold tracking-[-0.02em] text-ink">
-            Sign in to dring
+            {t('auth.heading')}
           </h1>
         </div>
 
         <Card>
-          <CardTitle>Credentials</CardTitle>
+          <CardTitle>{t('auth.credentials')}</CardTitle>
           <CardBody className="mt-4">
             {error && (
               <Alert severity="critical" role="alert" className="mb-4">
@@ -65,7 +73,7 @@ export function LoginPage() {
 
             <form onSubmit={handleSubmit} className="space-y-4">
               <Input
-                label="Email"
+                label={t('auth.email')}
                 type="email"
                 required
                 autoComplete="email"
@@ -73,7 +81,7 @@ export function LoginPage() {
                 onChange={(e) => setEmail(e.target.value)}
               />
               <Input
-                label="Password"
+                label={t('auth.password')}
                 type="password"
                 required
                 autoComplete="current-password"
@@ -82,7 +90,7 @@ export function LoginPage() {
               />
               <div className="pt-2">
                 <Button type="submit" disabled={submitting} className="w-full justify-center">
-                  {submitting ? 'Signing in...' : 'Enter Arena'}
+                  {submitting ? t('auth.signingIn') : t('auth.enterArena')}
                 </Button>
               </div>
             </form>
@@ -92,7 +100,7 @@ export function LoginPage() {
                 <Rule className="my-5" dashed />
                 <div>
                   <p className="mb-2.5 text-[9.5px] font-medium uppercase tracking-[0.08em] text-muted">
-                    Local Seeded Accounts (password: dring-dev-pass)
+                    {t('auth.seededAccounts')}
                   </p>
                   <div className="flex flex-wrap gap-1.5">
                     {DEV_ACCOUNTS.map((acct) => (
@@ -107,7 +115,7 @@ export function LoginPage() {
                       >
                         {acct.email.split('@')[0]}{' '}
                         <Badge variant="quiet" className="ml-1">
-                          {acct.role}
+                          {tRole(acct.role)}
                         </Badge>
                       </button>
                     ))}

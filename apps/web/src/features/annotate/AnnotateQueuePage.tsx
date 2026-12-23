@@ -10,17 +10,23 @@ import { Progress } from '../../components/nodex/progress/component';
 import { Rule } from '../../components/nodex/rule/component';
 import { Status } from '../../components/nodex/status/component';
 import { ApiError, apiRequest, type AnnotateQueueTicketDto } from '../../lib/api';
+import { useI18n } from '../../lib/i18n';
 
-function statusState(status: AnnotateQueueTicketDto['status']): 'idle' | 'working' | 'done' | 'failed' {
+function statusState(
+  status: AnnotateQueueTicketDto['status'],
+): 'idle' | 'working' | 'done' | 'failed' {
   if (status === 'approved') return 'done';
   if (status === 'rejected') return 'failed';
-  if (status === 'in_progress' || status === 'submitted' || status === 'in_review') return 'working';
+  if (status === 'in_progress' || status === 'submitted' || status === 'in_review') {
+    return 'working';
+  }
   return 'idle';
 }
 
 export function AnnotateQueuePage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { t, tTicketStatus, tCategory } = useI18n();
   const [claimError, setClaimError] = useState<string | null>(null);
 
   const queueQuery = useQuery({
@@ -37,56 +43,53 @@ export function AnnotateQueuePage() {
       navigate(`/annotate/${ticketId}`);
     },
     onError: (err) => {
-      setClaimError(err instanceof ApiError ? err.message : 'Unable to claim ticket');
+      setClaimError(err instanceof ApiError ? err.message : t('annotate.claimErrorFallback'));
     },
   });
 
   const tickets = queueQuery.data?.tickets ?? [];
-  const rejected = tickets.filter((t) => t.isMine && t.status === 'rejected');
+  const rejected = tickets.filter((tk) => tk.isMine && tk.status === 'rejected');
   const activeMine = tickets.filter(
-    (t) => t.isMine && ['assigned', 'in_progress'].includes(t.status),
+    (tk) => tk.isMine && ['assigned', 'in_progress'].includes(tk.status),
   );
   const submittedOrDone = tickets.filter(
-    (t) => t.isMine && ['submitted', 'in_review', 'approved'].includes(t.status),
+    (tk) => tk.isMine && ['submitted', 'in_review', 'approved'].includes(tk.status),
   );
-  const openPool = tickets.filter((t) => !t.isMine && t.status === 'open');
+  const openPool = tickets.filter((tk) => !tk.isMine && tk.status === 'open');
 
   return (
     <div className="space-y-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-[9.5px] font-medium uppercase tracking-[0.08em] text-muted">
-            Annotator Queue
+            {t('annotate.kicker')}
           </p>
           <h1 className="mt-1 text-[22px] font-extrabold tracking-[-0.02em] text-ink">
-            Blind Comparison Tickets
+            {t('annotate.heading')}
           </h1>
         </div>
         <Button variant="outline" onClick={() => void queueQuery.refetch()}>
-          Refresh Queue
+          {t('annotate.refreshQueue')}
         </Button>
       </div>
 
       {claimError && (
-        <Alert severity="critical" role="alert" title="Unable to claim ticket">
+        <Alert severity="critical" role="alert" title={t('annotate.claimErrorTitle')}>
           {claimError}
         </Alert>
       )}
 
       {queueQuery.isLoading ? (
-        <p className="text-muted">Loading tickets...</p>
+        <p className="text-muted">{t('annotate.loadingTickets')}</p>
       ) : tickets.length === 0 ? (
-        <EmptyState
-          title="No tickets available yet"
-          hint="Ask an admin to generate a match and assign or open tickets for annotation."
-        />
+        <EmptyState title={t('annotate.emptyTitle')} hint={t('annotate.emptyHint')} />
       ) : (
         <div className="space-y-8">
           {rejected.length > 0 && (
             <section className="space-y-4">
               <div className="flex items-center gap-2">
                 <h2 className="text-[13px] font-bold uppercase tracking-[0.06em] text-ink">
-                  Needs Revision
+                  {t('annotate.needsRevision')}
                 </h2>
                 <Badge variant="solid">{rejected.length}</Badge>
               </div>
@@ -96,30 +99,35 @@ export function AnnotateQueuePage() {
                     <div className="flex items-start justify-between gap-3">
                       <div>
                         <CardTitle>
-                          Ticket #{ticket.sequenceNumber} · {ticket.matchName}
+                          {t('common.ticketNumber', { num: ticket.sequenceNumber })} ·{' '}
+                          {ticket.matchName}
                         </CardTitle>
-                        <CardSubtitle>Revision {ticket.revision} — Returned by reviewer</CardSubtitle>
+                        <CardSubtitle>
+                          {t('annotate.revisionReturned', { rev: ticket.revision })}
+                        </CardSubtitle>
                       </div>
-                      <Status state="failed">Rejected</Status>
+                      <Status state="failed">{tTicketStatus('rejected')}</Status>
                     </div>
                     <CardBody className="space-y-3">
                       {ticket.latestReviewSummary && (
                         <Alert
                           severity="important"
-                          title={`Reviewer feedback (${ticket.latestReviewSummary.flaggedCount} flagged)`}
+                          title={t('annotate.reviewerFeedbackTitle', {
+                            count: ticket.latestReviewSummary.flaggedCount,
+                          })}
                         >
                           {ticket.latestReviewSummary.summaryComment}
                         </Alert>
                       )}
                       <Progress
-                        label="Items labeled"
+                        label={t('annotate.itemsLabeled')}
                         value={ticket.completedItems}
                         max={Math.max(1, ticket.totalItems)}
                         valueLabel={`${ticket.completedItems} / ${ticket.totalItems}`}
                       />
                       <div className="pt-1">
                         <Button onClick={() => navigate(`/annotate/${ticket.id}`)}>
-                          Revise Ticket
+                          {t('annotate.reviseTicket')}
                         </Button>
                       </div>
                     </CardBody>
@@ -133,7 +141,7 @@ export function AnnotateQueuePage() {
             <section className="space-y-4">
               <div className="flex items-center gap-2">
                 <h2 className="text-[13px] font-bold uppercase tracking-[0.06em] text-ink">
-                  My Active Tickets
+                  {t('annotate.myActiveTickets')}
                 </h2>
                 <Badge variant="outline">{activeMine.length}</Badge>
               </div>
@@ -143,24 +151,29 @@ export function AnnotateQueuePage() {
                     <div className="flex items-start justify-between gap-3">
                       <div>
                         <CardTitle>
-                          Ticket #{ticket.sequenceNumber} · {ticket.matchName}
+                          {t('common.ticketNumber', { num: ticket.sequenceNumber })} ·{' '}
+                          {ticket.matchName}
                         </CardTitle>
                         <CardSubtitle>
-                          {ticket.category} · Rev {ticket.revision}
+                          {tCategory(ticket.category)} · {t('common.rev', { rev: ticket.revision })}
                         </CardSubtitle>
                       </div>
-                      <Status state={statusState(ticket.status)}>{ticket.status}</Status>
+                      <Status state={statusState(ticket.status)}>
+                        {tTicketStatus(ticket.status)}
+                      </Status>
                     </div>
                     <CardBody className="space-y-4">
                       <Progress
-                        label="Completion"
+                        label={t('annotate.completion')}
                         value={ticket.completedItems}
                         max={Math.max(1, ticket.totalItems)}
                         valueLabel={`${ticket.completedItems} / ${ticket.totalItems}`}
                       />
                       <div>
                         <Button onClick={() => navigate(`/annotate/${ticket.id}`)}>
-                          {ticket.completedItems > 0 ? 'Continue Labeling' : 'Start Labeling'}
+                          {ticket.completedItems > 0
+                            ? t('annotate.continueLabeling')
+                            : t('annotate.startLabeling')}
                         </Button>
                       </div>
                     </CardBody>
@@ -175,25 +188,28 @@ export function AnnotateQueuePage() {
               <Rule />
               <div className="flex items-center gap-2">
                 <h2 className="text-[13px] font-bold uppercase tracking-[0.06em] text-ink">
-                  Open Pool (Self-Claim)
+                  {t('annotate.openPool')}
                 </h2>
                 <Badge variant="dashed">{openPool.length}</Badge>
               </div>
               <div className="grid grid-cols-1 gap-grid-gap md:grid-cols-2 lg:grid-cols-3">
                 {openPool.map((ticket) => (
                   <Card key={ticket.id}>
-                    <CardTitle>Ticket #{ticket.sequenceNumber}</CardTitle>
+                    <CardTitle>{t('common.ticketNumber', { num: ticket.sequenceNumber })}</CardTitle>
                     <CardSubtitle>{ticket.matchName}</CardSubtitle>
                     <CardBody className="space-y-3">
                       <CardCaption>
-                        {ticket.totalItems} blind pairs · {ticket.category}
+                        {t('annotate.blindPairsMeta', {
+                          count: ticket.totalItems,
+                          category: tCategory(ticket.category),
+                        })}
                       </CardCaption>
                       <Button
                         variant="outline"
                         disabled={claimMutation.isPending}
                         onClick={() => claimMutation.mutate(ticket.id)}
                       >
-                        Claim Ticket
+                        {t('annotate.claimTicket')}
                       </Button>
                     </CardBody>
                   </Card>
@@ -207,7 +223,7 @@ export function AnnotateQueuePage() {
               <Rule />
               <div className="flex items-center gap-2">
                 <h2 className="text-[13px] font-bold uppercase tracking-[0.06em] text-muted">
-                  Submitted & Approved
+                  {t('annotate.submittedAndApproved')}
                 </h2>
                 <Badge variant="quiet">{submittedOrDone.length}</Badge>
               </div>
@@ -216,14 +232,18 @@ export function AnnotateQueuePage() {
                   <Card key={ticket.id} variant="plain" className="border border-grid">
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <CardTitle>Ticket #{ticket.sequenceNumber}</CardTitle>
+                        <CardTitle>
+                          {t('common.ticketNumber', { num: ticket.sequenceNumber })}
+                        </CardTitle>
                         <CardSubtitle>{ticket.matchName}</CardSubtitle>
                       </div>
-                      <Status state={statusState(ticket.status)}>{ticket.status}</Status>
+                      <Status state={statusState(ticket.status)}>
+                        {tTicketStatus(ticket.status)}
+                      </Status>
                     </div>
                     <CardBody>
                       <Button variant="quiet" onClick={() => navigate(`/annotate/${ticket.id}`)}>
-                        Inspect Submission
+                        {t('annotate.inspectSubmission')}
                       </Button>
                     </CardBody>
                   </Card>

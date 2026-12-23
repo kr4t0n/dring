@@ -19,7 +19,13 @@ import { Rule } from '../../components/nodex/rule/component';
 import { Status } from '../../components/nodex/status/component';
 import { Textarea } from '../../components/nodex/textarea/component';
 import { DualArtifactCompare } from '../../components/slide-viewer/DualArtifactCompare';
-import { ApiError, apiRequest, type TicketWorkspaceResponse, type WorkspaceItemDto } from '../../lib/api';
+import {
+  ApiError,
+  apiRequest,
+  type TicketWorkspaceResponse,
+  type WorkspaceItemDto,
+} from '../../lib/api';
+import { useI18n } from '../../lib/i18n';
 
 interface DraftFormState {
   rawOverallChoice: RawOverallChoice | null;
@@ -30,13 +36,12 @@ interface DraftFormState {
 
 const OVERALL_OPTIONS: ReadonlyArray<{
   value: RawOverallChoice;
-  label: string;
   shortcut: string;
 }> = [
-  { value: 'left', label: 'Left Wins', shortcut: '1' },
-  { value: 'tie', label: 'Tie', shortcut: '2' },
-  { value: 'right', label: 'Right Wins', shortcut: '3' },
-  { value: 'both_bad', label: 'Both Bad', shortcut: '4' },
+  { value: 'left', shortcut: '1' },
+  { value: 'tie', shortcut: '2' },
+  { value: 'right', shortcut: '3' },
+  { value: 'both_bad', shortcut: '4' },
 ];
 
 function initialDraftFromItem(item: WorkspaceItemDto): DraftFormState {
@@ -52,6 +57,15 @@ export function AnnotateWorkspacePage() {
   const { ticketId } = useParams<{ ticketId: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const {
+    t,
+    tTicketStatus,
+    tCategory,
+    tChoice,
+    tRelativeScore,
+    tRubricName,
+    tRubricDimension,
+  } = useI18n();
 
   const workspaceQuery = useQuery({
     queryKey: ['ticket', 'workspace', ticketId],
@@ -99,19 +113,16 @@ export function AnnotateWorkspacePage() {
       if (!ticketId || !vars.draft.rawOverallChoice) return;
       const elapsed = Math.max(0, Date.now() - itemStartTimeRef.current);
       const totalMs = vars.draft.baseTimeMs + elapsed;
-      return apiRequest(
-        `/api/tickets/${ticketId}/items/${vars.itemId}/annotation`,
-        {
-          method: 'PUT',
-          body: JSON.stringify({
-            rawOverallChoice: vars.draft.rawOverallChoice,
-            rawDimensionScores: vars.draft.rawDimensionScores,
-            note: vars.draft.note,
-            timeSpentMs: totalMs,
-            isDraft: true,
-          }),
-        },
-      );
+      return apiRequest(`/api/tickets/${ticketId}/items/${vars.itemId}/annotation`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          rawOverallChoice: vars.draft.rawOverallChoice,
+          rawDimensionScores: vars.draft.rawDimensionScores,
+          note: vars.draft.note,
+          timeSpentMs: totalMs,
+          isDraft: true,
+        }),
+      });
     },
     onMutate: () => {
       setSaveState('saving');
@@ -132,7 +143,7 @@ export function AnnotateWorkspacePage() {
     },
     onError: (err) => {
       setSaveState('error');
-      setErrorMessage(err instanceof ApiError ? err.message : 'Failed to autosave annotation');
+      setErrorMessage(err instanceof ApiError ? err.message : t('workspace.autosaveError'));
     },
   });
 
@@ -176,7 +187,7 @@ export function AnnotateWorkspacePage() {
       void queryClient.invalidateQueries({ queryKey: ['ticket', 'workspace', ticketId] });
     },
     onError: (err) => {
-      setErrorMessage(err instanceof ApiError ? err.message : 'Unable to submit ticket');
+      setErrorMessage(err instanceof ApiError ? err.message : t('workspace.submitError'));
     },
   });
 
@@ -223,15 +234,15 @@ export function AnnotateWorkspacePage() {
   }, [activeIndex, items.length, isEditable, updateCurrentDraft]);
 
   if (workspaceQuery.isLoading) {
-    return <p className="text-muted">Loading blind comparison workspace...</p>;
+    return <p className="text-muted">{t('workspace.loading')}</p>;
   }
 
   if (workspaceQuery.isError || !workspace || !currentItem) {
     return (
-      <Alert severity="critical" title="Workspace unavailable">
+      <Alert severity="critical" title={t('workspace.unavailableTitle')}>
         {workspaceQuery.error instanceof ApiError
           ? workspaceQuery.error.message
-          : 'Ticket could not be loaded.'}
+          : t('workspace.ticketLoadError')}
       </Alert>
     );
   }
@@ -260,10 +271,12 @@ export function AnnotateWorkspacePage() {
           <div className="flex items-center gap-2">
             <Button variant="quiet" onClick={() => navigate('/annotate')}>
               <ArrowLeft className="h-3.5 w-3.5" />
-              Queue
+              {t('workspace.queue')}
             </Button>
-            <Badge variant="outline">Ticket #{workspace.ticket.sequenceNumber}</Badge>
-            <Badge variant="quiet">Rev {workspace.ticket.revision}</Badge>
+            <Badge variant="outline">
+              {t('common.ticketNumber', { num: workspace.ticket.sequenceNumber })}
+            </Badge>
+            <Badge variant="quiet">{t('common.rev', { rev: workspace.ticket.revision })}</Badge>
             <Status
               state={
                 workspace.ticket.status === 'approved'
@@ -273,7 +286,7 @@ export function AnnotateWorkspacePage() {
                     : 'working'
               }
             >
-              {workspace.ticket.status}
+              {tTicketStatus(workspace.ticket.status)}
             </Status>
           </div>
           <h1 className="text-[22px] font-extrabold tracking-[-0.02em] text-ink">
@@ -284,7 +297,7 @@ export function AnnotateWorkspacePage() {
         <div className="flex flex-wrap items-center gap-4">
           <div className="w-48">
             <Progress
-              label="Ticket Progress"
+              label={t('workspace.ticketProgress')}
               value={completedCount}
               max={Math.max(1, items.length)}
               valueLabel={`${completedCount} / ${items.length}`}
@@ -303,12 +316,12 @@ export function AnnotateWorkspacePage() {
             }
           >
             {saveState === 'saving'
-              ? 'Saving...'
+              ? t('workspace.saving')
               : saveState === 'saved'
-                ? 'Draft saved'
+                ? t('workspace.draftSaved')
                 : saveState === 'error'
-                  ? 'Save failed'
-                  : 'Ready'}
+                  ? t('workspace.saveFailed')
+                  : t('workspace.ready')}
           </Status>
 
           {isEditable && (
@@ -316,20 +329,20 @@ export function AnnotateWorkspacePage() {
               disabled={submitMutation.isPending || completedCount < items.length}
               onClick={() => submitMutation.mutate()}
             >
-              {submitMutation.isPending ? 'Submitting...' : 'Submit Ticket'}
+              {submitMutation.isPending ? t('workspace.submitting') : t('workspace.submitTicket')}
             </Button>
           )}
         </div>
       </div>
 
       {submitSuccess && (
-        <Alert severity="note" title="Ticket submitted for review">
-          Your annotations have been locked for Revision {workspace.ticket.revision} and placed in the reviewer queue.
+        <Alert severity="note" title={t('workspace.submittedTitle')}>
+          {t('workspace.submittedBody', { rev: workspace.ticket.revision })}
         </Alert>
       )}
 
       {errorMessage && (
-        <Alert severity="critical" role="alert" title="Action required">
+        <Alert severity="critical" role="alert" title={t('workspace.actionRequired')}>
           {errorMessage}
         </Alert>
       )}
@@ -337,7 +350,7 @@ export function AnnotateWorkspacePage() {
       {workspace.latestReview?.decision === 'rejected' && (
         <Alert
           severity="important"
-          title={`Returned from Review (Revision ${workspace.latestReview.revision})`}
+          title={t('workspace.returnedTitle', { rev: workspace.latestReview.revision })}
         >
           {workspace.latestReview.summaryComment}
         </Alert>
@@ -345,7 +358,11 @@ export function AnnotateWorkspacePage() {
 
       {/* Item stepper pills */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-y border-grid py-3">
-        <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Ticket pairs">
+        <div
+          className="flex flex-wrap items-center gap-1.5"
+          role="tablist"
+          aria-label={t('workspace.ticketPairsAria')}
+        >
           {items.map((item, idx) => {
             const complete = isItemComplete(item);
             const flagged = Boolean(item.reviewFeedback?.flagged);
@@ -378,7 +395,7 @@ export function AnnotateWorkspacePage() {
 
         <div className="flex items-center gap-2">
           <span className="hidden items-center gap-1 text-[10.5px] text-muted md:inline-flex">
-            Pairs <Kbd>[</Kbd> <Kbd>]</Kbd>
+            {t('workspace.pairs')} <Kbd>[</Kbd> <Kbd>]</Kbd>
           </span>
           <Button
             variant="outline"
@@ -386,14 +403,14 @@ export function AnnotateWorkspacePage() {
             onClick={() => setActiveIndex((i) => i - 1)}
           >
             <ChevronLeft className="h-3.5 w-3.5" />
-            Prev Pair
+            {t('workspace.prevPair')}
           </Button>
           <Button
             variant="outline"
             disabled={activeIndex >= items.length - 1}
             onClick={() => setActiveIndex((i) => i + 1)}
           >
-            Next Pair
+            {t('workspace.nextPair')}
             <ChevronRight className="h-3.5 w-3.5" />
           </Button>
         </div>
@@ -402,12 +419,16 @@ export function AnnotateWorkspacePage() {
       {/* Collapsible Task & Prompt Brief */}
       <Details
         open
-        summary={`Pair ${activeIndex + 1} of ${items.length} — ${currentItem.task.title}`}
-        meta={`${currentItem.task.domain} · ${currentItem.task.category}`}
+        summary={t('workspace.pairSummary', {
+          current: activeIndex + 1,
+          total: items.length,
+          title: currentItem.task.title,
+        })}
+        meta={`${currentItem.task.domain} · ${tCategory(currentItem.task.category)}`}
       >
         <p className="max-w-4xl text-[12px] leading-[1.65] text-ink">{currentItem.promptText}</p>
         {currentItem.reviewFeedback?.flagged && (
-          <Alert severity="critical" title="Reviewer flagged this pair" className="mt-3">
+          <Alert severity="critical" title={t('workspace.reviewerFlaggedTitle')} className="mt-3">
             {currentItem.reviewFeedback.comment}
           </Alert>
         )}
@@ -419,7 +440,7 @@ export function AnnotateWorkspacePage() {
         left={
           currentItem.leftArtifact
             ? {
-                title: 'Side Left',
+                title: t('common.sideLeft'),
                 preview: currentItem.leftArtifact.preview,
                 highlighted: currentDraft.rawOverallChoice === 'left',
               }
@@ -428,7 +449,7 @@ export function AnnotateWorkspacePage() {
         right={
           currentItem.rightArtifact
             ? {
-                title: 'Side Right',
+                title: t('common.sideRight'),
                 preview: currentItem.rightArtifact.preview,
                 highlighted: currentDraft.rawOverallChoice === 'right',
               }
@@ -439,34 +460,35 @@ export function AnnotateWorkspacePage() {
       {/* Multi-Dimensional Rubric & Overall Decision Dock */}
       <Card>
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <CardTitle>{workspace.rubric.name}</CardTitle>
+          <CardTitle>{tRubricName(workspace.rubric.name)}</CardTitle>
           <span className="text-[9.5px] font-medium uppercase tracking-[0.08em] text-muted">
-            L++ = Left Much Better · Tie = Equal · R++ = Right Much Better
+            {t('rubric.scaleLegend')}
           </span>
         </div>
 
         <CardBody className="space-y-6">
           <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
             {workspace.rubric.dimensions.map((dim) => {
+              const localizedDim = tRubricDimension(dim.key, dim.label, dim.description);
               const selectedScore = currentDraft.rawDimensionScores[dim.key];
               return (
                 <div key={dim.key} className="space-y-2 border-b border-grid pb-4">
                   <div className="flex items-baseline justify-between gap-2">
                     <span className="text-[12px] font-bold text-ink">
-                      {dim.label}
+                      {localizedDim.label}
                       {dim.required && <span className="ml-1 text-muted">*</span>}
                     </span>
                     <span className="text-[10px] uppercase tracking-[0.08em] text-muted">
                       {selectedScore !== undefined
-                        ? RELATIVE_5PT_LABELS.find((l) => l.value === selectedScore)?.label
-                        : 'Unscored'}
+                        ? tRelativeScore(selectedScore).label
+                        : t('common.unscored')}
                     </span>
                   </div>
-                  <p className="text-[11px] text-muted">{dim.description}</p>
+                  <p className="text-[11px] text-muted">{localizedDim.description}</p>
                   <div
                     className="grid grid-cols-5 gap-1.5 pt-1"
                     role="radiogroup"
-                    aria-label={dim.label}
+                    aria-label={localizedDim.label}
                   >
                     {RELATIVE_5PT_LABELS.map((opt) => {
                       const active = selectedScore === opt.value;
@@ -493,7 +515,7 @@ export function AnnotateWorkspacePage() {
                               : 'border-grid bg-paper text-ink hover:border-ink',
                           ].join(' ')}
                         >
-                          {opt.short}
+                          {tRelativeScore(opt.value).short}
                         </button>
                       );
                     })}
@@ -509,14 +531,18 @@ export function AnnotateWorkspacePage() {
           <div className="space-y-2.5">
             <div className="flex items-baseline justify-between gap-2">
               <span className="text-[12px] font-bold uppercase tracking-[0.06em] text-ink">
-                Overall Preference *
+                {t('workspace.overallPreference')} *
               </span>
               <span className="text-[10.5px] text-muted">
-                Shortcuts <Kbd>1</Kbd>–<Kbd>4</Kbd>
+                {t('workspace.shortcuts')} <Kbd>1</Kbd>–<Kbd>4</Kbd>
               </span>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4" role="radiogroup" aria-label="Overall preference">
+            <div
+              className="grid grid-cols-2 gap-2.5 sm:grid-cols-4"
+              role="radiogroup"
+              aria-label={t('workspace.overallPreferenceAria')}
+            >
               {OVERALL_OPTIONS.map((opt) => {
                 const active = currentDraft.rawOverallChoice === opt.value;
                 return (
@@ -536,7 +562,7 @@ export function AnnotateWorkspacePage() {
                         : 'border-grid bg-paper text-ink hover:border-ink',
                     ].join(' ')}
                   >
-                    <span>{opt.label}</span>
+                    <span>{tChoice(opt.value)}</span>
                     <span className={active ? 'text-on-dark-muted' : 'text-muted'}>
                       {opt.shortcut}
                     </span>
@@ -550,10 +576,10 @@ export function AnnotateWorkspacePage() {
           <Textarea
             label={
               workspace.rubric.requireNote
-                ? 'Rationale Note (required)'
-                : 'Rationale Note (optional, cite slide numbers e.g. Slide 2)'
+                ? t('workspace.rationaleRequired')
+                : t('workspace.rationaleOptional')
             }
-            placeholder="Summarize why one deck outperformed the other on aesthetics, hierarchy, or prompt fidelity..."
+            placeholder={t('workspace.rationalePlaceholder')}
             rows={3}
             disabled={!isEditable}
             value={currentDraft.note}
@@ -569,7 +595,7 @@ export function AnnotateWorkspacePage() {
               disabled={activeIndex <= 0}
               onClick={() => setActiveIndex((i) => i - 1)}
             >
-              Previous Pair
+              {t('workspace.previousPair')}
             </Button>
 
             <div className="flex items-center gap-2">
@@ -581,7 +607,7 @@ export function AnnotateWorkspacePage() {
                     saveMutation.mutate({ itemId: currentItem.ticketItemId, draft: currentDraft })
                   }
                 >
-                  Save Draft
+                  {t('workspace.saveDraft')}
                 </Button>
               )}
 
@@ -594,7 +620,7 @@ export function AnnotateWorkspacePage() {
                     setActiveIndex((i) => i + 1);
                   }}
                 >
-                  Save & Next Pair
+                  {t('workspace.saveAndNextPair')}
                 </Button>
               ) : (
                 isEditable && (
@@ -602,7 +628,7 @@ export function AnnotateWorkspacePage() {
                     disabled={submitMutation.isPending || completedCount < items.length}
                     onClick={() => submitMutation.mutate()}
                   >
-                    Submit Completed Ticket
+                    {t('workspace.submitCompletedTicket')}
                   </Button>
                 )
               )}

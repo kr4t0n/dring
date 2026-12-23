@@ -7,6 +7,7 @@ import { Card, CardBody, CardTitle } from '../../components/nodex/card/component
 import { Switch } from '../../components/nodex/switch/component';
 import { Textarea } from '../../components/nodex/textarea/component';
 import { apiRequest, type IngestManifestResponse } from '../../lib/api';
+import { useI18n } from '../../lib/i18n';
 
 const SAMPLE_MANIFEST = JSON.stringify(
   {
@@ -74,6 +75,7 @@ const SAMPLE_MANIFEST = JSON.stringify(
 
 export function AdminIngestTab() {
   const queryClient = useQueryClient();
+  const { t } = useI18n();
   const [rawJson, setRawJson] = useState('');
   const [verifyS3, setVerifyS3] = useState(true);
   const [result, setResult] = useState<IngestManifestResponse | null>(null);
@@ -85,7 +87,7 @@ export function AdminIngestTab() {
       try {
         parsed = JSON.parse(rawJson);
       } catch {
-        throw new Error('Invalid JSON syntax in manifest payload.');
+        throw new Error(t('adminIngest.invalidJson'));
       }
       return apiRequest<IngestManifestResponse>(
         `/api/admin/ingest?verifyS3=${verifyS3 ? 'true' : 'false'}`,
@@ -103,31 +105,35 @@ export function AdminIngestTab() {
     },
     onError: (err) => {
       setResult(null);
-      setErrorMsg(err instanceof Error ? err.message : 'Manifest ingestion failed.');
+      setErrorMsg(err instanceof Error ? err.message : t('adminIngest.failedFallback'));
     },
   });
 
   return (
     <Card>
-      <CardTitle>Ingest Design Artifacts</CardTitle>
+      <CardTitle>{t('adminIngest.cardTitle')}</CardTitle>
 
       <CardBody className="mt-4 space-y-4">
         {errorMsg && (
-          <Alert severity="important" title="Ingestion error">
+          <Alert severity="important" title={t('adminIngest.errorTitle')}>
             {errorMsg}
           </Alert>
         )}
         {result && (
-          <Alert severity="note" title="Ingestion complete">
-            Upserted {result.artifactsUpserted} artifacts ({result.modelsUpserted} models,{' '}
-            {result.tasksUpserted} tasks, {result.promptsUpserted} prompts).
+          <Alert severity="note" title={t('adminIngest.completeTitle')}>
+            {t('adminIngest.completeBody', {
+              artifacts: result.artifactsUpserted,
+              models: result.modelsUpserted,
+              tasks: result.tasksUpserted,
+              prompts: result.promptsUpserted,
+            })}
           </Alert>
         )}
 
         <Textarea
-          label="Manifest JSON"
+          label={t('adminIngest.manifestJsonLabel')}
           rows={14}
-          placeholder='Paste JSON matching { "models": [...], "tasks": [...], "prompts": [...], "artifacts": [...] }'
+          placeholder={t('adminIngest.manifestJsonPlaceholder')}
           value={rawJson}
           onChange={(e) => setRawJson(e.target.value)}
           className="font-mono text-[11px]"
@@ -135,14 +141,14 @@ export function AdminIngestTab() {
 
         <div className="flex flex-wrap items-center justify-between gap-4">
           <Switch
-            label="Verify S3 objects exist via HEAD before ingesting"
+            label={t('adminIngest.verifyS3Label')}
             checked={verifyS3}
             onChange={(e) => setVerifyS3(e.target.checked)}
           />
 
           <div className="flex items-center gap-2">
             <Button variant="outline" onClick={() => setRawJson(SAMPLE_MANIFEST)}>
-              Load Sample Schema
+              {t('adminIngest.loadSample')}
             </Button>
             <Button
               variant="solid"
@@ -150,7 +156,7 @@ export function AdminIngestTab() {
               onClick={() => ingestMutation.mutate()}
             >
               <Upload className="h-3.5 w-3.5" />
-              {ingestMutation.isPending ? 'Ingesting...' : 'Ingest Manifest'}
+              {ingestMutation.isPending ? t('adminIngest.ingesting') : t('adminIngest.ingestBtn')}
             </Button>
           </div>
         </div>

@@ -2,24 +2,27 @@ import type { UserRole } from '@dring/shared';
 import type { ReactNode } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../lib/auth-context';
+import { useI18n, type TranslationKey } from '../../lib/i18n';
 import { Button } from '../nodex/button/component';
+import { LanguageSwitcher } from './LanguageSwitcher';
 
 interface NavItem {
   to: string;
-  label: string;
+  labelKey: TranslationKey;
   roles: UserRole[];
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { to: '/annotate', label: 'Annotate', roles: ['annotator', 'admin'] },
-  { to: '/review', label: 'Review', roles: ['reviewer', 'admin'] },
-  { to: '/benchmark', label: 'Benchmark', roles: ['viewer', 'admin'] },
-  { to: '/gallery', label: 'Gallery', roles: ['viewer', 'admin'] },
-  { to: '/admin', label: 'Admin', roles: ['admin'] },
+  { to: '/annotate', labelKey: 'nav.annotate', roles: ['annotator', 'admin'] },
+  { to: '/review', labelKey: 'nav.review', roles: ['reviewer', 'admin'] },
+  { to: '/benchmark', labelKey: 'nav.benchmark', roles: ['viewer', 'admin'] },
+  { to: '/gallery', labelKey: 'nav.gallery', roles: ['viewer', 'admin'] },
+  { to: '/admin', labelKey: 'nav.admin', roles: ['admin'] },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { user, logout, hasRole } = useAuth();
+  const { t } = useI18n();
   const navigate = useNavigate();
 
   const visibleNav = NAV_ITEMS.filter((item) => hasRole(...item.roles));
@@ -37,11 +40,11 @@ export function AppShell({ children }: { children: ReactNode }) {
             <NavLink to="/" className="flex items-baseline gap-2.5">
               <span className="text-[19px] font-extrabold tracking-[-0.03em] text-ink">dring</span>
               <span className="text-[9.5px] font-medium uppercase tracking-[0.08em] text-muted">
-                Design Arena · Slides
+                {t('app.subtitle')}
               </span>
             </NavLink>
 
-            <nav aria-label="Primary" className="flex items-center gap-1">
+            <nav aria-label={t('app.primaryNavAria')} className="flex items-center gap-1">
               {visibleNav.map((item) => (
                 <NavLink
                   key={item.to}
@@ -49,28 +52,29 @@ export function AppShell({ children }: { children: ReactNode }) {
                   className={({ isActive }) =>
                     [
                       'rounded-pill px-3.5 py-1.5 text-[11.5px] font-semibold tracking-[0.01em] transition-colors duration-control',
-                      isActive
-                        ? 'bg-ink text-paper'
-                        : 'text-muted hover:text-ink',
+                      isActive ? 'bg-ink text-paper' : 'text-muted hover:text-ink',
                     ].join(' ')
                   }
                 >
-                  {item.label}
+                  {t(item.labelKey)}
                 </NavLink>
               ))}
             </nav>
           </div>
 
-          {user && (
-            <div className="flex items-center gap-3">
-              <span className="hidden text-[11.5px] font-medium text-ink sm:inline">
-                {user.name}
-              </span>
-              <Button variant="quiet" onClick={handleLogout}>
-                Sign out
-              </Button>
-            </div>
-          )}
+          <div className="flex items-center gap-3">
+            <LanguageSwitcher />
+            {user && (
+              <>
+                <span className="hidden text-[11.5px] font-medium text-ink sm:inline">
+                  {user.name}
+                </span>
+                <Button variant="quiet" onClick={handleLogout}>
+                  {t('app.signOut')}
+                </Button>
+              </>
+            )}
+          </div>
         </div>
       </header>
 

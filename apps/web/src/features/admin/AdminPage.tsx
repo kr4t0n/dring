@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Button } from '../../components/nodex/button/component';
+import { useI18n, type TranslationKey } from '../../lib/i18n';
 import { AdminAnalyticsTab } from './AdminAnalyticsTab';
 import { AdminIngestTab } from './AdminIngestTab';
 import { AdminMatchesTab } from './AdminMatchesTab';
@@ -7,14 +8,15 @@ import { AdminUsersTab } from './AdminUsersTab';
 
 type AdminTab = 'analytics' | 'matches' | 'users' | 'ingest';
 
-const TABS: Array<{ id: AdminTab; label: string }> = [
-  { id: 'analytics', label: 'Consistency & Quality' },
-  { id: 'matches', label: 'Matches & Tickets' },
-  { id: 'users', label: 'Users & Roles' },
-  { id: 'ingest', label: 'Data Ingestion' },
+const TABS: ReadonlyArray<{ id: AdminTab; labelKey: TranslationKey }> = [
+  { id: 'analytics', labelKey: 'admin.tab.analytics' },
+  { id: 'matches', labelKey: 'admin.tab.matches' },
+  { id: 'users', labelKey: 'admin.tab.users' },
+  { id: 'ingest', labelKey: 'admin.tab.ingest' },
 ];
 
 export function AdminPage() {
+  const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<AdminTab>('analytics');
 
   return (
@@ -22,21 +24,21 @@ export function AdminPage() {
       <header className="flex flex-wrap items-end justify-between gap-4 border-b border-grid pb-5">
         <div>
           <p className="text-[9.5px] font-medium uppercase tracking-[0.14em] text-muted">
-            Admin · Operations & Diagnostics
+            {t('admin.kicker')}
           </p>
           <h1 className="mt-1 text-[28px] font-bold tracking-[-0.025em] text-ink">
-            Arena Control Console
+            {t('admin.heading')}
           </h1>
         </div>
 
-        <nav aria-label="Admin sections" className="flex flex-wrap items-center gap-1.5">
+        <nav aria-label={t('admin.sectionsAria')} className="flex flex-wrap items-center gap-1.5">
           {TABS.map((tab) => (
             <Button
               key={tab.id}
               variant={activeTab === tab.id ? 'solid' : 'outline'}
               onClick={() => setActiveTab(tab.id)}
             >
-              {tab.label}
+              {t(tab.labelKey)}
             </Button>
           ))}
         </nav>

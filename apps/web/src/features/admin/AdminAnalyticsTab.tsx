@@ -26,6 +26,7 @@ import {
   type MatchListItemDto,
   type PositionBiasRowDto,
 } from '../../lib/api';
+import { useI18n } from '../../lib/i18n';
 
 function fmtMetric(val: number | null, digits = 3): string {
   if (val === null || !Number.isFinite(val)) return '—';
@@ -45,6 +46,7 @@ function sideShare(row: PositionBiasRowDto, side: 'left' | 'right'): string {
 }
 
 export function AdminAnalyticsTab() {
+  const { t, locale, tTicketStatus, tRubricDimension } = useI18n();
   const [domain, setDomain] = useState('');
   const [matchId, setMatchId] = useState('');
   const [includeUnapproved, setIncludeUnapproved] = useState(true);
@@ -75,13 +77,16 @@ export function AdminAnalyticsTab() {
 
   const positionBiasSeries = useMemo(() => {
     if (!data) return [];
-    const rows = [data.positionBias.overall, ...data.positionBias.byAnnotator];
+    const rows = [
+      { ...data.positionBias.overall, label: t('adminAnalytics.overallLabel') },
+      ...data.positionBias.byAnnotator,
+    ];
     return rows.map((row) => ({
       segment: row.label,
       netAccounts:
         row.leftCount + row.rightCount > 0 ? Math.round(row.leftBiasPct * 10) / 10 : null,
     }));
-  }, [data]);
+  }, [data, t]);
 
   const durationHistogramData = useMemo(() => {
     if (!data) return [];
@@ -107,12 +112,12 @@ export function AdminAnalyticsTab() {
       <div className="flex flex-wrap items-end justify-end gap-4 border-b border-grid pb-4">
         <div className="flex flex-wrap items-end gap-3">
           <Select
-            label="Domain"
+            label={t('common.domain')}
             value={domain}
             onChange={(e) => setDomain(e.target.value)}
             autoWidth
           >
-            <option value="">All domains</option>
+            <option value="">{t('common.allDomains')}</option>
             {(filtersQuery.data?.domains ?? []).map((d) => (
               <option key={d} value={d}>
                 {d}
@@ -121,12 +126,12 @@ export function AdminAnalyticsTab() {
           </Select>
 
           <Select
-            label="Match"
+            label={t('common.match')}
             value={matchId}
             onChange={(e) => setMatchId(e.target.value)}
             autoWidth
           >
-            <option value="">All matches</option>
+            <option value="">{t('common.allMatches')}</option>
             {(matchesQuery.data?.matches ?? []).map((m) => (
               <option key={m.id} value={m.id}>
                 {m.name}
@@ -136,7 +141,7 @@ export function AdminAnalyticsTab() {
 
           <div className="pb-1">
             <Switch
-              label="Include submitted/unapproved"
+              label={t('adminAnalytics.includeSubmitted')}
               checked={includeUnapproved}
               onChange={(e) => setIncludeUnapproved(e.target.checked)}
             />
@@ -145,67 +150,81 @@ export function AdminAnalyticsTab() {
       </div>
 
       {analyticsQuery.error && (
-        <Alert severity="important" title="Failed to load quality analytics">
+        <Alert severity="important" title={t('adminAnalytics.loadErrorTitle')}>
           {analyticsQuery.error instanceof Error
             ? analyticsQuery.error.message
-            : 'Unexpected error loading analytics.'}
+            : t('adminAnalytics.loadErrorFallback')}
         </Alert>
       )}
 
       {analyticsQuery.isLoading ? (
-        <p className="text-muted">
-          Computing agreement, consistency, and position-bias diagnostics...
-        </p>
+        <p className="text-muted">{t('adminAnalytics.loading')}</p>
       ) : !data ? null : (
         <>
           <StatGroup variant="ruled">
             <Stat
-              label="Krippendorff α"
+              label={t('adminAnalytics.statAlpha')}
               value={fmtMetric(data.agreement.krippendorffAlphaNominal)}
-              note={`${data.agreement.overlappedPairCount} overlapping pairs`}
+              note={t('adminAnalytics.overlappingPairs', {
+                count: data.agreement.overlappedPairCount,
+              })}
             />
             <Stat
-              label="Fleiss κ"
+              label={t('adminAnalytics.statFleiss')}
               value={fmtMetric(data.agreement.fleissKappa)}
-              note="Multi-rater overall"
+              note={t('adminAnalytics.multiRaterOverall')}
             />
             <Stat
-              label="Swap Consistency"
+              label={t('adminAnalytics.statSwapConsistency')}
               value={fmtPct(data.swapConsistency.consistencyRate)}
-              note={`${data.swapConsistency.consistentCount}/${data.swapConsistency.checkedPairCount} checks`}
+              note={t('adminAnalytics.checksCount', {
+                consistent: data.swapConsistency.consistentCount,
+                total: data.swapConsistency.checkedPairCount,
+              })}
             />
             <Stat
-              label="Net Left Bias"
+              label={t('adminAnalytics.statNetLeftBias')}
               value={fmtPct(data.positionBias.overall.leftBiasPct, true)}
-              note={`L ${sideShare(data.positionBias.overall, 'left')} · R ${sideShare(data.positionBias.overall, 'right')}`}
+              note={t('adminAnalytics.lrShare', {
+                left: sideShare(data.positionBias.overall, 'left'),
+                right: sideShare(data.positionBias.overall, 'right'),
+              })}
             />
             <Stat
-              label="Review Approval"
+              label={t('adminAnalytics.statReviewApproval')}
               value={fmtPct(data.overview.approvalRate)}
-              note={`${data.overview.approvedReviews} approved · ${data.overview.rejectedReviews} rejected`}
+              note={t('adminAnalytics.approvedRejected', {
+                approved: data.overview.approvedReviews,
+                rejected: data.overview.rejectedReviews,
+              })}
             />
             <Stat
-              label="Median Pace"
-              value={`${data.overview.medianDurationSec}s`}
-              note={`${data.overview.totalAnnotations} annotations`}
+              label={t('adminAnalytics.statMedianPace')}
+              value={t('common.secondsShort', { sec: data.overview.medianDurationSec })}
+              note={t('adminAnalytics.annotationsCount', {
+                count: data.overview.totalAnnotations,
+              })}
             />
           </StatGroup>
 
           {/* Swap Consistency Gauge + Position Bias Diverging Bar */}
           <section className="grid grid-cols-1 gap-grid-gap xl:grid-cols-12">
             <Card className="xl:col-span-5">
-              <CardTitle>Swap Consistency Rate</CardTitle>
+              <CardTitle>{t('adminAnalytics.swapRateTitle')}</CardTitle>
               <CardBody className="mt-2">
                 <TickGauge
                   data={
                     data.swapConsistency.consistencyRate !== null
                       ? {
                           percent: Math.round(data.swapConsistency.consistencyRate),
-                          goalLabel: `${data.swapConsistency.consistentCount} OF ${data.swapConsistency.checkedPairCount} SWAP CHECKS CONSISTENT`,
+                          goalLabel: t('adminAnalytics.swapGoalLabel', {
+                            consistent: data.swapConsistency.consistentCount,
+                            total: data.swapConsistency.checkedPairCount,
+                          }),
                         }
                       : null
                   }
-                  aria-label="Intra-annotator swap consistency rate"
+                  aria-label={t('adminAnalytics.swapAria')}
                 />
 
                 {data.swapConsistency.byAnnotator.length > 0 && (
@@ -213,9 +232,9 @@ export function AdminAnalyticsTab() {
                     <Table>
                       <TableHeader>
                         <TableRow>
-                          <TableHead>Annotator</TableHead>
-                          <TableHead numeric>Consistent</TableHead>
-                          <TableHead numeric>Rate</TableHead>
+                          <TableHead>{t('adminAnalytics.colAnnotator')}</TableHead>
+                          <TableHead numeric>{t('adminAnalytics.colConsistent')}</TableHead>
+                          <TableHead numeric>{t('adminAnalytics.colRate')}</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -242,20 +261,20 @@ export function AdminAnalyticsTab() {
             </Card>
 
             <Card className="xl:col-span-7">
-              <CardTitle>Left vs. Right Screen Selection Skew</CardTitle>
+              <CardTitle>{t('adminAnalytics.positionBiasTitle')}</CardTitle>
               <CardBody className="mt-2">
                 {positionBiasSeries.some((s) => s.netAccounts !== null) ? (
                   <DivergingBar
                     data={positionBiasSeries}
-                    valueSuffix=" pp Left bias"
+                    valueSuffix={t('adminAnalytics.positionBiasSuffix')}
                     yAxisWidth={112}
                     formatValue={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}%`}
-                    aria-label="Position bias diverging bar chart"
+                    aria-label={t('adminAnalytics.positionBiasAria')}
                   />
                 ) : (
                   <EmptyState
-                    title="No decisive position-bias readings yet"
-                    hint="Position bias populates once annotators submit Left or Right selections."
+                    title={t('adminAnalytics.positionBiasEmptyTitle')}
+                    hint={t('adminAnalytics.positionBiasEmptyHint')}
                   />
                 )}
 
@@ -264,11 +283,11 @@ export function AdminAnalyticsTab() {
                     <Table>
                       <TableHeader>
                         <TableRow>
-                          <TableHead>Annotator</TableHead>
-                          <TableHead numeric>N</TableHead>
-                          <TableHead numeric>Left %</TableHead>
-                          <TableHead numeric>Right %</TableHead>
-                          <TableHead numeric>Net L−R</TableHead>
+                          <TableHead>{t('adminAnalytics.colAnnotator')}</TableHead>
+                          <TableHead numeric>{t('benchmark.colN')}</TableHead>
+                          <TableHead numeric>{t('adminAnalytics.colLeftPct')}</TableHead>
+                          <TableHead numeric>{t('adminAnalytics.colRightPct')}</TableHead>
+                          <TableHead numeric>{t('adminAnalytics.colNetLr')}</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -298,7 +317,7 @@ export function AdminAnalyticsTab() {
           {/* Inter-Annotator Agreement Matrix + Dimension Alpha + Duration Rung Histogram */}
           <section className="grid grid-cols-1 gap-grid-gap xl:grid-cols-12">
             <Card className="xl:col-span-6">
-              <CardTitle>Pairwise Annotator Agreement &amp; Cohen&apos;s κ</CardTitle>
+              <CardTitle>{t('adminAnalytics.agreementTitle')}</CardTitle>
               <CardBody className="mt-2">
                 {data.agreement.annotatorMatrix.annotators.length >= 2 &&
                 data.agreement.annotatorPairs.some((p) => p.sharedPairs > 0) ? (
@@ -307,14 +326,16 @@ export function AdminAnalyticsTab() {
                     data={data.agreement.annotatorMatrix.matrix}
                     bandThresholds={[49, 64, 74, 84]}
                     bandLabels={['1–49%', '50–64%', '65–74%', '75–84%', '85%+']}
-                    legendNote="RAW AGREEMENT % ON SHARED CANONICAL PAIRS · SEE TABLE FOR COHEN'S κ"
-                    formatTooltip={(a, b, val) => `${a} × ${b} — ${val}% raw agreement`}
-                    aria-label="Pairwise annotator agreement matrix"
+                    legendNote={t('adminAnalytics.agreementLegend')}
+                    formatTooltip={(a, b, val) =>
+                      t('adminAnalytics.agreementTooltip', { a, b, val })
+                    }
+                    aria-label={t('adminAnalytics.agreementAria')}
                   />
                 ) : (
                   <EmptyState
-                    title="No overlapping multi-annotator pairs yet"
-                    hint="Assign overlapped tickets from the same match to distinct annotators to measure Cohen's κ and Krippendorff's α."
+                    title={t('adminAnalytics.agreementEmptyTitle')}
+                    hint={t('adminAnalytics.agreementEmptyHint')}
                   />
                 )}
 
@@ -323,10 +344,10 @@ export function AdminAnalyticsTab() {
                     <Table>
                       <TableHeader>
                         <TableRow>
-                          <TableHead>Annotator Pair</TableHead>
-                          <TableHead numeric>Shared</TableHead>
-                          <TableHead numeric>Agree %</TableHead>
-                          <TableHead numeric>Cohen&apos;s κ</TableHead>
+                          <TableHead>{t('adminAnalytics.colAnnotatorPair')}</TableHead>
+                          <TableHead numeric>{t('adminAnalytics.colShared')}</TableHead>
+                          <TableHead numeric>{t('adminAnalytics.colAgreePct')}</TableHead>
+                          <TableHead numeric>{t('adminAnalytics.colCohensKappa')}</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -352,21 +373,24 @@ export function AdminAnalyticsTab() {
                 {data.agreement.dimensionAgreement.length > 0 && (
                   <div className="mt-4 overflow-x-auto border-t border-grid pt-4">
                     <p className="mb-2 text-[9.5px] font-medium uppercase tracking-[0.12em] text-muted">
-                      Per-Dimension Ordinal Krippendorff&apos;s α
+                      {t('adminAnalytics.perDimAlpha')}
                     </p>
                     <Table>
                       <TableHeader>
                         <TableRow>
-                          <TableHead>Rubric Dimension</TableHead>
-                          <TableHead numeric>Shared Pairs</TableHead>
-                          <TableHead numeric>Ordinal α</TableHead>
+                          <TableHead>{t('adminAnalytics.colRubricDimension')}</TableHead>
+                          <TableHead numeric>{t('adminAnalytics.colSharedPairs')}</TableHead>
+                          <TableHead numeric>{t('adminAnalytics.colOrdinalAlpha')}</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
                         {data.agreement.dimensionAgreement.map((r) => (
                           <TableRow key={r.dimension}>
                             <TableCell className="font-medium capitalize text-ink">
-                              {r.dimension.replaceAll('_', ' ')}
+                              {tRubricDimension(
+                                r.dimension,
+                                r.dimension.replaceAll('_', ' '),
+                              ).label}
                             </TableCell>
                             <TableCell numeric>{r.overlappedPairs}</TableCell>
                             <TableCell numeric>
@@ -384,27 +408,29 @@ export function AdminAnalyticsTab() {
             </Card>
 
             <Card className="xl:col-span-6">
-              <CardTitle>Annotation Time Distribution</CardTitle>
+              <CardTitle>{t('adminAnalytics.durationTitle')}</CardTitle>
               <CardBody className="mt-2">
                 {hasDurationObservations ? (
                   <RungHistogram
                     data={durationHistogramData}
-                    unit="s"
-                    itemLabel="annotations"
-                    medianLabel="MEDIAN DURATION BIN"
-                    legendNote="ONE RUNG = ONE ANNOTATION · BINS IN SECONDS · DOT MARKS EVERY FIFTH"
-                    aria-label="Annotation duration distribution histogram"
+                    unit={locale === 'zh' ? '秒' : 's'}
+                    itemLabel={t('adminAnalytics.durationItemLabel')}
+                    medianLabel={t('adminAnalytics.durationMedianLabel')}
+                    legendNote={t('adminAnalytics.durationLegend')}
+                    aria-label={t('adminAnalytics.durationAria')}
                   />
                 ) : (
                   <EmptyState
-                    title="No duration telemetry yet"
-                    hint="Annotation timing histograms appear once tickets are submitted."
+                    title={t('adminAnalytics.durationEmptyTitle')}
+                    hint={t('adminAnalytics.durationEmptyHint')}
                   />
                 )}
 
                 <div className="mt-4 border-t border-grid pt-4">
                   <p className="mb-2 text-[9.5px] font-medium uppercase tracking-[0.12em] text-muted">
-                    Ticket Pipeline Breakdown ({data.overview.totalTickets} total)
+                    {t('adminAnalytics.pipelineBreakdown', {
+                      count: data.overview.totalTickets,
+                    })}
                   </p>
                   <div className="grid grid-cols-3 gap-2 text-[11px] sm:grid-cols-6">
                     {(
@@ -412,7 +438,7 @@ export function AdminAnalyticsTab() {
                     ).map((status) => (
                       <div key={status} className="rounded-[8px] border border-grid px-2.5 py-2">
                         <p className="text-[9px] uppercase tracking-[0.08em] text-muted">
-                          {status.replace('_', ' ')}
+                          {tTicketStatus(status)}
                         </p>
                         <p className="mt-0.5 font-mono text-[15px] font-bold text-ink">
                           {data.overview.ticketStatusCounts[status] ?? 0}

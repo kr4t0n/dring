@@ -13,6 +13,7 @@ import { GalleryPage } from './features/gallery/GalleryPage';
 import { ReviewInspectPage } from './features/review/ReviewInspectPage';
 import { ReviewQueuePage } from './features/review/ReviewQueuePage';
 import { AuthProvider, useAuth } from './lib/auth-context';
+import { I18nProvider, useI18n } from './lib/i18n';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -31,10 +32,11 @@ function ProtectedRoute({
   children: ReactNode;
 }) {
   const { user, isLoading, hasRole } = useAuth();
+  const { t, tRole } = useI18n();
   if (isLoading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-paper text-muted">
-        Loading session...
+        {t('app.loadingSession')}
       </div>
     );
   }
@@ -44,8 +46,10 @@ function ProtectedRoute({
   if (!hasRole(...roles)) {
     return (
       <AppShell>
-        <Alert severity="important" title="Role access required">
-          Your account does not hold one of the required roles ({roles.join(', ')}) for this workspace.
+        <Alert severity="important" title={t('app.roleAccessRequiredTitle')}>
+          {t('app.roleAccessRequiredBody', {
+            roles: roles.map((r) => tRole(r)).join(', '),
+          })}
         </Alert>
       </AppShell>
     );
@@ -65,75 +69,77 @@ function DefaultRedirect() {
 
 export function App() {
   return (
-    <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <BrowserRouter>
-          <Routes>
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/" element={<DefaultRedirect />} />
+    <I18nProvider>
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <BrowserRouter>
+            <Routes>
+              <Route path="/login" element={<LoginPage />} />
+              <Route path="/" element={<DefaultRedirect />} />
 
-            <Route
-              path="/annotate"
-              element={
-                <ProtectedRoute roles={['annotator', 'admin']}>
-                  <AnnotateQueuePage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/annotate/:ticketId"
-              element={
-                <ProtectedRoute roles={['annotator', 'admin']}>
-                  <AnnotateWorkspacePage />
-                </ProtectedRoute>
-              }
-            />
+              <Route
+                path="/annotate"
+                element={
+                  <ProtectedRoute roles={['annotator', 'admin']}>
+                    <AnnotateQueuePage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/annotate/:ticketId"
+                element={
+                  <ProtectedRoute roles={['annotator', 'admin']}>
+                    <AnnotateWorkspacePage />
+                  </ProtectedRoute>
+                }
+              />
 
-            <Route
-              path="/review"
-              element={
-                <ProtectedRoute roles={['reviewer', 'admin']}>
-                  <ReviewQueuePage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/review/:ticketId"
-              element={
-                <ProtectedRoute roles={['reviewer', 'admin']}>
-                  <ReviewInspectPage />
-                </ProtectedRoute>
-              }
-            />
+              <Route
+                path="/review"
+                element={
+                  <ProtectedRoute roles={['reviewer', 'admin']}>
+                    <ReviewQueuePage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/review/:ticketId"
+                element={
+                  <ProtectedRoute roles={['reviewer', 'admin']}>
+                    <ReviewInspectPage />
+                  </ProtectedRoute>
+                }
+              />
 
-            <Route
-              path="/benchmark"
-              element={
-                <ProtectedRoute roles={['viewer', 'admin']}>
-                  <BenchmarkPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/gallery"
-              element={
-                <ProtectedRoute roles={['viewer', 'admin']}>
-                  <GalleryPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/admin"
-              element={
-                <ProtectedRoute roles={['admin']}>
-                  <AdminPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </BrowserRouter>
-      </AuthProvider>
-    </QueryClientProvider>
+              <Route
+                path="/benchmark"
+                element={
+                  <ProtectedRoute roles={['viewer', 'admin']}>
+                    <BenchmarkPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/gallery"
+                element={
+                  <ProtectedRoute roles={['viewer', 'admin']}>
+                    <GalleryPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin"
+                element={
+                  <ProtectedRoute roles={['admin']}>
+                    <AdminPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </BrowserRouter>
+        </AuthProvider>
+      </QueryClientProvider>
+    </I18nProvider>
   );
 }

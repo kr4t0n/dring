@@ -44,6 +44,15 @@ This file is the single source of truth for understanding `dring` (Design Arena)
 - Installed `nodex` UI primitives and `mono-editorial/*` Recharts components live in `apps/web/src/components/nodex/`. Reuse and compose them before writing custom controls.
 - Always run `pnpm lint:nodex` (`nodex lint apps/web/src --design mono-editorial`) alongside `pnpm lint` and `pnpm typecheck`.
 
+### Bilingual i18n (`en` / `zh`)
+
+- `apps/web/src/lib/i18n/` implements a zero-dependency, compile-time-verified bilingual UI layer supporting English (`en`) and Simplified Chinese (`zh`):
+  - `en.ts` defines the canonical key set (`TranslationKey`); `zh.ts` is typed as `Record<TranslationKey, string>` so missing or drifted translation keys fail `tsc` immediately.
+  - `helpers.ts` provides `{placeholder}` interpolation, locale detection (`localStorage` key `dring.locale` → browser `navigator.language` `/^zh\b/i` → `'en'`), and `translate()`.
+  - `context.tsx` exports `I18nProvider` (syncs `document.documentElement.lang` and `document.title`) and `useI18n()` with typed domain formatters (`tRole`, `tTicketStatus`, `tMatchStatus`, `tMatchType`, `tCategory`, `tChoice`, `tRelativeScore`, `tRubricName`, `tRubricDimension`, `formatDateTime`).
+  - `apps/web/src/components/layout/LanguageSwitcher.tsx` renders the monochrome `EN` / `中文` pill toggle in `AppShell` and `LoginPage`.
+  - Keep `en.ts` and `zh.ts` in lockstep when adding UI strings; `apps/web/src/lib/i18n/i18n.test.ts` enforces key parity, non-empty values, and matching `{placeholder}` sets in Vitest.
+
 ## 3. Coding Conventions & Quality Gates
 
 - TypeScript strict mode (`noUncheckedIndexedAccess: true`) across all packages.

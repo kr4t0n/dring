@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { SignedPreviewManifest } from '../../lib/api';
+import { useI18n, type I18nContextValue } from '../../lib/i18n';
 import { Button } from '../nodex/button/component';
 import { Kbd } from '../nodex/code/component';
 import { Switch } from '../nodex/switch/component';
@@ -24,11 +25,12 @@ function renderArtifactPreview(
   activeIndex: number,
   onIndexChange: (next: number) => void,
   viewMode: 'stage' | 'grid',
+  t: I18nContextValue['t'],
 ) {
   if (!side) {
     return (
       <div className="rounded-card border border-grid p-6 text-muted">
-        Artifact unavailable.
+        {t('viewer.artifactUnavailable')}
       </div>
     );
   }
@@ -72,7 +74,7 @@ function renderArtifactPreview(
               <img
                 key={url}
                 src={url}
-                alt={`${side.title} capture ${idx + 1}`}
+                alt={t('viewer.captureAlt', { title: side.title, num: idx + 1 })}
                 className="w-full rounded-[10px] border border-grid object-contain"
               />
             ))}
@@ -88,6 +90,7 @@ export function DualArtifactCompare({
   resetKey,
   enableKeyboardNav = true,
 }: DualArtifactCompareProps) {
+  const { t } = useI18n();
   const [syncSlides, setSyncSlides] = useState(true);
   const [viewMode, setViewMode] = useState<'stage' | 'grid'>('stage');
   const [leftIndex, setLeftIndex] = useState(0);
@@ -153,7 +156,7 @@ export function DualArtifactCompare({
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-4">
             <Switch
-              label="Sync slide stepping"
+              label={t('viewer.syncStepping')}
               checked={syncSlides}
               onChange={(e) => {
                 const checked = e.target.checked;
@@ -164,7 +167,7 @@ export function DualArtifactCompare({
               }}
             />
             <span className="hidden items-center gap-1.5 text-[10.5px] text-muted md:inline-flex">
-              Step slides <Kbd>←</Kbd> <Kbd>→</Kbd>
+              {t('viewer.stepSlides')} <Kbd>←</Kbd> <Kbd>→</Kbd>
             </span>
           </div>
 
@@ -173,21 +176,21 @@ export function DualArtifactCompare({
               variant={viewMode === 'stage' ? 'solid' : 'outline'}
               onClick={() => setViewMode('stage')}
             >
-              Single Stage
+              {t('viewer.singleStage')}
             </Button>
             <Button
               variant={viewMode === 'grid' ? 'solid' : 'outline'}
               onClick={() => setViewMode('grid')}
             >
-              Deck Grid
+              {t('viewer.deckGrid')}
             </Button>
           </div>
         </div>
       )}
 
       <div className="grid grid-cols-1 gap-grid-gap lg:grid-cols-2">
-        {renderArtifactPreview(left, leftIndex, handleLeftChange, effectiveViewMode)}
-        {renderArtifactPreview(right, rightIndex, handleRightChange, effectiveViewMode)}
+        {renderArtifactPreview(left, leftIndex, handleLeftChange, effectiveViewMode, t)}
+        {renderArtifactPreview(right, rightIndex, handleRightChange, effectiveViewMode, t)}
       </div>
     </div>
   );

@@ -10,6 +10,7 @@
 - **Review Loop (Approve / Reject)**: Reviewers inspect submitted tickets in blind orientation and approve or reject with item-level feedback (no label overrides; rejections increment ticket revision for re-annotation).
 - **Viewer Benchmarks & Gallery**: Bradley-Terry/Elo leaderboard with 95% bootstrap confidence intervals, pairwise win-rate matrix, domain/dimension breakdowns, and slide gallery with source file download.
 - **Admin Quality & Consistency Analytics**: Inter-annotator agreement (raw agreement, Cohen's kappa, Fleiss' kappa, Krippendorff's alpha), intra-annotator swap consistency, Left/Right position-bias audits, and labeling duration analytics.
+- **Bilingual UI (English & Simplified Chinese)**: Instant `EN` / `中文` switcher in the top navigation bar and sign-in screen, with browser-language auto-detection, `localStorage` persistence (`dring.locale`), and localized rubric/status/chart labels across all role workspaces.
 - **Mono Editorial Design System**: Built on `nodex` (`mono-editorial`) monochrome warm-paper tokens (`#F0EFEB` paper, `#1C1C1A` ink) so evaluated slide decks carry 100% of the visual color without UI color-cast bias.
 
 ## Prerequisites

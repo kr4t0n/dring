@@ -1,4 +1,4 @@
-import { RELATIVE_5PT_LABELS, type ReviewDecision, type ReviewItemFeedback } from '@dring/shared';
+import type { ReviewDecision, ReviewItemFeedback } from '@dring/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ChevronLeft, ChevronRight, Flag } from 'lucide-react';
 import { useState } from 'react';
@@ -14,26 +14,13 @@ import { Status } from '../../components/nodex/status/component';
 import { Textarea } from '../../components/nodex/textarea/component';
 import { DualArtifactCompare } from '../../components/slide-viewer/DualArtifactCompare';
 import { ApiError, apiRequest, type ReviewWorkspaceResponse } from '../../lib/api';
-
-function formatChoiceLabel(choice: string | undefined): string {
-  switch (choice) {
-    case 'left':
-      return 'Left Wins';
-    case 'right':
-      return 'Right Wins';
-    case 'tie':
-      return 'Tie';
-    case 'both_bad':
-      return 'Both Bad';
-    default:
-      return 'Unlabeled';
-  }
-}
+import { useI18n } from '../../lib/i18n';
 
 export function ReviewInspectPage() {
   const { ticketId } = useParams<{ ticketId: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { t, locale, tTicketStatus, tChoice, tRelativeScore, tRubricDimension } = useI18n();
 
   const reviewQuery = useQuery({
     queryKey: ['review', 'ticket', ticketId],
@@ -71,22 +58,22 @@ export function ReviewInspectPage() {
       navigate('/review');
     },
     onError: (err) => {
-      setErrorMessage(err instanceof ApiError ? err.message : 'Unable to submit review');
+      setErrorMessage(err instanceof ApiError ? err.message : t('reviewInspect.submitError'));
     },
   });
 
   if (reviewQuery.isLoading) {
-    return <p className="text-muted">Loading blind review inspection...</p>;
+    return <p className="text-muted">{t('reviewInspect.loading')}</p>;
   }
 
   const data = reviewQuery.data;
   const currentItem = data?.items[activeIndex];
   if (reviewQuery.isError || !data || !currentItem) {
     return (
-      <Alert severity="critical" title="Review unavailable">
+      <Alert severity="critical" title={t('reviewInspect.unavailableTitle')}>
         {reviewQuery.error instanceof ApiError
           ? reviewQuery.error.message
-          : 'Ticket could not be loaded.'}
+          : t('workspace.ticketLoadError')}
       </Alert>
     );
   }
@@ -126,10 +113,12 @@ export function ReviewInspectPage() {
           <div className="flex items-center gap-2">
             <Button variant="quiet" onClick={() => navigate('/review')}>
               <ArrowLeft className="h-3.5 w-3.5" />
-              Review Queue
+              {t('reviewInspect.backToQueue')}
             </Button>
-            <Badge variant="outline">Ticket #{data.ticket.sequenceNumber}</Badge>
-            <Badge variant="quiet">Rev {data.ticket.revision}</Badge>
+            <Badge variant="outline">
+              {t('common.ticketNumber', { num: data.ticket.sequenceNumber })}
+            </Badge>
+            <Badge variant="quiet">{t('common.rev', { rev: data.ticket.revision })}</Badge>
             <Status
               state={
                 data.ticket.status === 'approved'
@@ -139,33 +128,42 @@ export function ReviewInspectPage() {
                     : 'working'
               }
             >
-              {data.ticket.status}
+              {tTicketStatus(data.ticket.status)}
             </Status>
           </div>
           <h1 className="text-[22px] font-extrabold tracking-[-0.02em] text-ink">
             {data.ticket.matchName}
           </h1>
           <p className="text-[12px] text-muted">
-            Annotator: {data.annotator?.name ?? 'Unknown'} ({data.annotator?.email ?? '—'})
+            {t('reviewInspect.annotatorLine', {
+              name: data.annotator?.name ?? t('common.unknown'),
+              email: data.annotator?.email ?? '—',
+            })}
           </p>
         </div>
       </div>
 
       <StatGroup variant="ruled">
-        <Stat label="Pairs" value={data.items.length} size="sm" />
+        <Stat label={t('reviewInspect.statPairs')} value={data.items.length} size="sm" />
         <Stat
-          label="Median Time / Pair"
-          value={data.reviewStats.medianTimeMs > 0 ? Math.round(data.reviewStats.medianTimeMs / 1000) : '—'}
-          unit={data.reviewStats.medianTimeMs > 0 ? 's' : undefined}
+          label={t('reviewInspect.statMedianTime')}
+          value={
+            data.reviewStats.medianTimeMs > 0
+              ? Math.round(data.reviewStats.medianTimeMs / 1000)
+              : '—'
+          }
+          unit={data.reviewStats.medianTimeMs > 0 ? (locale === 'zh' ? '秒' : 's') : undefined}
           size="sm"
         />
         <Stat
-          label="Left / Right Picks"
+          label={t('reviewInspect.statLrPicks')}
           value={`${data.reviewStats.leftCount} / ${data.reviewStats.rightCount}`}
-          note={`${data.reviewStats.tieOrBothBadCount} tie or both bad`}
+          note={t('reviewInspect.statTieOrBothBad', {
+            count: data.reviewStats.tieOrBothBadCount,
+          })}
           size="sm"
         />
-        <Stat label="Flagged Items" value={flaggedCount} size="sm" />
+        <Stat label={t('reviewInspect.statFlagged')} value={flaggedCount} size="sm" />
       </StatGroup>
 
       {/* Item stepper */}
@@ -202,14 +200,14 @@ export function ReviewInspectPage() {
             onClick={() => setActiveIndex((i) => i - 1)}
           >
             <ChevronLeft className="h-3.5 w-3.5" />
-            Prev Pair
+            {t('workspace.prevPair')}
           </Button>
           <Button
             variant="outline"
             disabled={activeIndex >= data.items.length - 1}
             onClick={() => setActiveIndex((i) => i + 1)}
           >
-            Next Pair
+            {t('workspace.nextPair')}
             <ChevronRight className="h-3.5 w-3.5" />
           </Button>
         </div>
@@ -217,8 +215,15 @@ export function ReviewInspectPage() {
 
       <Details
         open
-        summary={`Pair ${activeIndex + 1} of ${data.items.length} — ${currentItem.task.title}`}
-        meta={`${currentItem.task.domain} · ${Math.round((currentItem.annotation?.timeSpentMs ?? 0) / 1000)}s spent`}
+        summary={t('workspace.pairSummary', {
+          current: activeIndex + 1,
+          total: data.items.length,
+          title: currentItem.task.title,
+        })}
+        meta={t('reviewInspect.spentMeta', {
+          domain: currentItem.task.domain,
+          sec: Math.round((currentItem.annotation?.timeSpentMs ?? 0) / 1000),
+        })}
       >
         <p className="max-w-4xl text-[12px] leading-[1.65] text-ink">{currentItem.promptText}</p>
       </Details>
@@ -228,10 +233,10 @@ export function ReviewInspectPage() {
         left={
           currentItem.leftArtifact
             ? {
-                title: 'Side Left',
+                title: t('common.sideLeft'),
                 subtitle:
                   currentItem.annotation?.rawOverallChoice === 'left'
-                    ? 'Selected by annotator'
+                    ? t('reviewInspect.selectedByAnnotator')
                     : undefined,
                 preview: currentItem.leftArtifact.preview,
                 highlighted: currentItem.annotation?.rawOverallChoice === 'left',
@@ -241,10 +246,10 @@ export function ReviewInspectPage() {
         right={
           currentItem.rightArtifact
             ? {
-                title: 'Side Right',
+                title: t('common.sideRight'),
                 subtitle:
                   currentItem.annotation?.rawOverallChoice === 'right'
-                    ? 'Selected by annotator'
+                    ? t('reviewInspect.selectedByAnnotator')
                     : undefined,
                 preview: currentItem.rightArtifact.preview,
                 highlighted: currentItem.annotation?.rawOverallChoice === 'right',
@@ -258,29 +263,30 @@ export function ReviewInspectPage() {
         <Card className="lg:col-span-2">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <div>
-              <CardTitle>Annotator Judgment (Read-Only)</CardTitle>
+              <CardTitle>{t('reviewInspect.judgmentTitle')}</CardTitle>
               <CardSubtitle>
-                Overall choice: {formatChoiceLabel(currentItem.annotation?.rawOverallChoice)}
+                {t('reviewInspect.overallChoiceLine', {
+                  choice: tChoice(currentItem.annotation?.rawOverallChoice),
+                })}
               </CardSubtitle>
             </div>
-            <Badge variant="solid">
-              {formatChoiceLabel(currentItem.annotation?.rawOverallChoice)}
-            </Badge>
+            <Badge variant="solid">{tChoice(currentItem.annotation?.rawOverallChoice)}</Badge>
           </div>
           <CardBody className="space-y-4">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {data.rubric.dimensions.map((dim) => {
+                const localizedDim = tRubricDimension(dim.key, dim.label, dim.description);
                 const score = currentItem.annotation?.rawDimensionScores[dim.key];
                 const label =
-                  score !== undefined
-                    ? RELATIVE_5PT_LABELS.find((l) => l.value === score)?.label ?? String(score)
-                    : 'Unscored';
+                  score !== undefined ? tRelativeScore(score).label : t('common.unscored');
                 return (
                   <div
                     key={dim.key}
                     className="flex items-center justify-between border-b border-grid py-2"
                   >
-                    <span className="text-[11.5px] font-medium text-ink">{dim.label}</span>
+                    <span className="text-[11.5px] font-medium text-ink">
+                      {localizedDim.label}
+                    </span>
                     <Badge variant="outline">{label}</Badge>
                   </div>
                 );
@@ -289,12 +295,12 @@ export function ReviewInspectPage() {
 
             <div>
               <p className="text-[9.5px] font-medium uppercase tracking-[0.08em] text-muted">
-                Annotator Note
+                {t('reviewInspect.annotatorNote')}
               </p>
               <p className="mt-1.5 text-[12px] leading-[1.65] text-ink">
                 {currentItem.annotation?.note?.trim()
                   ? currentItem.annotation.note
-                  : 'No note provided.'}
+                  : t('reviewInspect.noNote')}
               </p>
             </div>
 
@@ -307,12 +313,14 @@ export function ReviewInspectPage() {
                     onClick={() => toggleFlag(currentItem.ticketItemId)}
                   >
                     <Flag className="h-3.5 w-3.5" />
-                    {currentFeedback?.flagged ? 'Flagged for Revision' : 'Flag This Pair'}
+                    {currentFeedback?.flagged
+                      ? t('reviewInspect.flaggedForRevision')
+                      : t('reviewInspect.flagThisPair')}
                   </Button>
                   {currentFeedback?.flagged && (
                     <Textarea
-                      label="Item-level feedback for annotator"
-                      placeholder="Explain what should be re-examined on this pair (e.g. rubric score conflicts with note)..."
+                      label={t('reviewInspect.itemFeedbackLabel')}
+                      placeholder={t('reviewInspect.itemFeedbackPlaceholder')}
                       rows={2}
                       value={currentFeedback.comment}
                       onChange={(e) => updateFlagComment(currentItem.ticketItemId, e.target.value)}
@@ -326,7 +334,7 @@ export function ReviewInspectPage() {
 
         {/* Ticket Decision Panel */}
         <Card>
-          <CardTitle>Review Decision</CardTitle>
+          <CardTitle>{t('reviewInspect.decisionTitle')}</CardTitle>
           <CardBody className="mt-4 space-y-4">
             {errorMessage && (
               <Alert severity="critical" role="alert">
@@ -337,8 +345,8 @@ export function ReviewInspectPage() {
             {canDecide ? (
               <>
                 <Textarea
-                  label="Summary Comment (required if rejecting)"
-                  placeholder="Optional note on approval, or clear revision guidance if rejecting..."
+                  label={t('reviewInspect.summaryCommentLabel')}
+                  placeholder={t('reviewInspect.summaryCommentPlaceholder')}
                   rows={4}
                   value={summaryComment}
                   onChange={(e) => setSummaryComment(e.target.value)}
@@ -350,7 +358,7 @@ export function ReviewInspectPage() {
                     onClick={() => decisionMutation.mutate('approved')}
                     className="w-full justify-center"
                   >
-                    Approve Ticket
+                    {t('reviewInspect.approveTicket')}
                   </Button>
                   <Button
                     variant="outline"
@@ -358,13 +366,18 @@ export function ReviewInspectPage() {
                     onClick={() => decisionMutation.mutate('rejected')}
                     className="w-full justify-center"
                   >
-                    Reject & Return to Annotator
+                    {t('reviewInspect.rejectTicket')}
                   </Button>
                 </div>
               </>
             ) : (
-              <Alert severity="note" title={`Ticket already ${data.ticket.status}`}>
-                This ticket revision is no longer awaiting review.
+              <Alert
+                severity="note"
+                title={t('reviewInspect.alreadyStatusTitle', {
+                  status: tTicketStatus(data.ticket.status),
+                })}
+              >
+                {t('reviewInspect.alreadyStatusBody')}
               </Alert>
             )}
 
@@ -373,13 +386,16 @@ export function ReviewInspectPage() {
                 <Rule dashed />
                 <div className="space-y-2">
                   <p className="text-[9.5px] font-medium uppercase tracking-[0.08em] text-muted">
-                    Review History
+                    {t('reviewInspect.reviewHistory')}
                   </p>
                   {data.reviewsHistory.map((rev) => (
                     <div key={rev.id} className="border-b border-grid pb-2 text-[11px]">
                       <div className="flex items-center justify-between">
                         <span className="font-semibold text-ink">
-                          Rev {rev.revision} · {rev.decision}
+                          {t('reviewInspect.revDecision', {
+                            rev: rev.revision,
+                            decision: tTicketStatus(rev.decision),
+                          })}
                         </span>
                         <span className="text-muted">{rev.reviewerName}</span>
                       </div>

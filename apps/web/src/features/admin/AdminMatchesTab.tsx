@@ -29,6 +29,7 @@ import {
   type MatchListItemDto,
   type MatchPreviewResponse,
 } from '../../lib/api';
+import { useI18n } from '../../lib/i18n';
 
 function ticketStatusState(status: string): 'idle' | 'working' | 'done' | 'failed' {
   if (status === 'approved') return 'done';
@@ -41,6 +42,7 @@ function ticketStatusState(status: string): 'idle' | 'working' | 'done' | 'faile
 
 export function AdminMatchesTab() {
   const queryClient = useQueryClient();
+  const { t, tMatchStatus, tMatchType, tTicketStatus } = useI18n();
 
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -88,7 +90,7 @@ export function AdminMatchesTab() {
   function buildPayload() {
     const parsedMaxPairs = maxPairs.trim() ? Math.round(Number(maxPairs)) : undefined;
     return {
-      name: name.trim() || 'Untitled Evaluation Match',
+      name: name.trim() || t('adminMatches.untitledMatch'),
       description: description.trim(),
       category: 'slides' as const,
       matchType,
@@ -122,7 +124,7 @@ export function AdminMatchesTab() {
       setPreview(data);
     },
     onError: (err) => {
-      setFormError(err instanceof Error ? err.message : 'Preview failed');
+      setFormError(err instanceof Error ? err.message : t('adminMatches.previewFailed'));
     },
   });
 
@@ -138,7 +140,10 @@ export function AdminMatchesTab() {
     onSuccess: (created) => {
       setFormError(null);
       setFormSuccess(
-        `Created match "${created.match.name}" with ${created.pairCount} canonical pairs.`,
+        t('adminMatches.createSuccess', {
+          name: created.match.name,
+          count: created.pairCount,
+        }),
       );
       setName('');
       setDescription('');
@@ -148,7 +153,7 @@ export function AdminMatchesTab() {
     },
     onError: (err) => {
       setFormSuccess(null);
-      setFormError(err instanceof Error ? err.message : 'Failed to create match');
+      setFormError(err instanceof Error ? err.message : t('adminMatches.createFailed'));
     },
   });
 
@@ -184,7 +189,7 @@ export function AdminMatchesTab() {
       void queryClient.invalidateQueries({ queryKey: ['matches-list'] });
     },
     onError: (err) => {
-      setAssignError(err instanceof Error ? err.message : 'Assignment conflict');
+      setAssignError(err instanceof Error ? err.message : t('adminMatches.assignmentConflict'));
     },
   });
 
@@ -203,42 +208,42 @@ export function AdminMatchesTab() {
   return (
     <div className="space-y-8">
       <Card>
-        <CardTitle>Create Evaluation Match &amp; Split Tickets</CardTitle>
+        <CardTitle>{t('adminMatches.createCardTitle')}</CardTitle>
 
         <CardBody className="mt-4 space-y-5">
           {formError && (
-            <Alert severity="important" title="Match configuration error">
+            <Alert severity="important" title={t('adminMatches.configErrorTitle')}>
               {formError}
             </Alert>
           )}
           {formSuccess && (
-            <Alert severity="note" title="Match created">
+            <Alert severity="note" title={t('adminMatches.matchCreatedTitle')}>
               {formSuccess}
             </Alert>
           )}
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <Input
-              label="Match Name"
-              placeholder="e.g. Slides Arena Wave 2 — Q4 Models"
+              label={t('adminMatches.matchNameLabel')}
+              placeholder={t('adminMatches.matchNamePlaceholder')}
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
             <Select
-              label="Match Type"
+              label={t('adminMatches.matchTypeLabel')}
               value={matchType}
               onChange={(e) => setMatchType(e.target.value as MatchType)}
             >
-              <option value="multi_model_pool">Multi-Model Pool (all pairs across models)</option>
-              <option value="model_vs_model">Model vs. Model (head-to-head pair)</option>
-              <option value="same_model_trials">Same-Model Trials (trial variance check)</option>
+              <option value="multi_model_pool">{tMatchType('multi_model_pool')}</option>
+              <option value="model_vs_model">{tMatchType('model_vs_model')}</option>
+              <option value="same_model_trials">{tMatchType('same_model_trials')}</option>
             </Select>
           </div>
 
           <Textarea
-            label="Description"
+            label={t('adminMatches.descriptionLabel')}
             rows={2}
-            placeholder="Evaluation scope, cohort notes, or rubric guidance..."
+            placeholder={t('adminMatches.descriptionPlaceholder')}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
           />
@@ -246,7 +251,7 @@ export function AdminMatchesTab() {
           {(filtersQuery.data?.datasets ?? []).length > 0 && (
             <div>
               <p className="mb-2 text-[9.5px] font-medium uppercase tracking-[0.12em] text-muted">
-                Datasets (empty = all datasets)
+                {t('adminMatches.datasetsHeading')}
               </p>
               <CheckboxGroup>
                 {(filtersQuery.data?.datasets ?? []).map((ds) => (
@@ -264,7 +269,7 @@ export function AdminMatchesTab() {
           <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
             <div>
               <p className="mb-2 text-[9.5px] font-medium uppercase tracking-[0.12em] text-muted">
-                Domains (empty = all domains)
+                {t('adminMatches.domainsHeading')}
               </p>
               <CheckboxGroup>
                 {(filtersQuery.data?.domains ?? []).map((d) => (
@@ -280,7 +285,7 @@ export function AdminMatchesTab() {
 
             <div>
               <p className="mb-2 text-[9.5px] font-medium uppercase tracking-[0.12em] text-muted">
-                Models (empty = all models)
+                {t('adminMatches.modelsHeading')}
               </p>
               <CheckboxGroup>
                 {(filtersQuery.data?.models ?? []).map((m) => (
@@ -297,16 +302,16 @@ export function AdminMatchesTab() {
 
           <div className="grid grid-cols-2 gap-4 md:grid-cols-6">
             <Input
-              label="Max Pairs"
+              label={t('adminMatches.maxPairsLabel')}
               type="number"
               min={1}
               max={5000}
-              placeholder="All"
+              placeholder={t('common.all')}
               value={maxPairs}
               onChange={(e) => setMaxPairs(e.target.value)}
             />
             <Input
-              label="Items / Ticket"
+              label={t('adminMatches.itemsPerTicketLabel')}
               type="number"
               min={1}
               max={200}
@@ -314,7 +319,7 @@ export function AdminMatchesTab() {
               onChange={(e) => setTicketSize(Number(e.target.value))}
             />
             <Input
-              label="Overlap Count"
+              label={t('adminMatches.overlapCountLabel')}
               type="number"
               min={1}
               max={10}
@@ -322,7 +327,7 @@ export function AdminMatchesTab() {
               onChange={(e) => setOverlapCount(Number(e.target.value))}
             />
             <Input
-              label="BA Swap Ratio (0–1)"
+              label={t('adminMatches.baSwapRatioLabel')}
               type="number"
               min={0}
               max={1}
@@ -331,7 +336,7 @@ export function AdminMatchesTab() {
               onChange={(e) => setPositionSwapRatio(Number(e.target.value))}
             />
             <Input
-              label="Swap Check Ratio"
+              label={t('adminMatches.swapCheckRatioLabel')}
               type="number"
               min={0}
               max={0.5}
@@ -340,7 +345,7 @@ export function AdminMatchesTab() {
               onChange={(e) => setIntraRepeatRatio(Number(e.target.value))}
             />
             <Input
-              label="Deterministic Seed"
+              label={t('adminMatches.seedLabel')}
               type="number"
               value={seed}
               onChange={(e) => setSeed(Number(e.target.value))}
@@ -349,7 +354,7 @@ export function AdminMatchesTab() {
 
           {matchType !== 'same_model_trials' && (
             <Checkbox
-              label="Also include same-model multi-trial pairs in this match"
+              label={t('adminMatches.includeSameModelCheckbox')}
               checked={includeSameModelTrials}
               onChange={(e) => setIncludeSameModelTrials(e.target.checked)}
             />
@@ -358,36 +363,45 @@ export function AdminMatchesTab() {
           {preview && (
             <div className="rounded-[10px] border border-grid bg-paper p-4 text-[11.5px]">
               <p className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-ink">
-                Live Ticket Split Preview
+                {t('adminMatches.previewTitle')}
               </p>
               {preview.summary ? (
                 <div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-6">
                   <div>
-                    <p className="text-[9.5px] text-muted">Artifacts</p>
+                    <p className="text-[9.5px] text-muted">{t('adminMatches.previewArtifacts')}</p>
                     <p className="font-mono font-bold text-ink">{preview.candidateArtifactCount}</p>
                   </div>
                   <div>
-                    <p className="text-[9.5px] text-muted">Unique Pairs</p>
+                    <p className="text-[9.5px] text-muted">
+                      {t('adminMatches.previewUniquePairs')}
+                    </p>
                     <p className="font-mono font-bold text-ink">{preview.summary.pairCount}</p>
                   </div>
                   <div>
-                    <p className="text-[9.5px] text-muted">Tickets</p>
+                    <p className="text-[9.5px] text-muted">{t('adminMatches.previewTickets')}</p>
                     <p className="font-mono font-bold text-ink">
-                      {preview.summary.ticketCount} ({preview.summary.ticketsPerLayer}/layer)
+                      {t('adminMatches.previewPerLayer', {
+                        count: preview.summary.ticketCount,
+                        perLayer: preview.summary.ticketsPerLayer,
+                      })}
                     </p>
                   </div>
                   <div>
-                    <p className="text-[9.5px] text-muted">Total Items</p>
+                    <p className="text-[9.5px] text-muted">
+                      {t('adminMatches.previewTotalItems')}
+                    </p>
                     <p className="font-mono font-bold text-ink">{preview.summary.totalItems}</p>
                   </div>
                   <div>
-                    <p className="text-[9.5px] text-muted">AB / BA Split</p>
+                    <p className="text-[9.5px] text-muted">{t('adminMatches.previewAbBa')}</p>
                     <p className="font-mono font-bold text-ink">
                       {preview.summary.abCount} / {preview.summary.baCount}
                     </p>
                   </div>
                   <div>
-                    <p className="text-[9.5px] text-muted">Swap Checks</p>
+                    <p className="text-[9.5px] text-muted">
+                      {t('adminMatches.previewSwapChecks')}
+                    </p>
                     <p className="font-mono font-bold text-ink">
                       {preview.summary.consistencyCheckItems}
                     </p>
@@ -395,7 +409,7 @@ export function AdminMatchesTab() {
                 </div>
               ) : (
                 <p className="mt-1 text-muted">
-                  Found {preview.candidateArtifactCount} candidate artifacts, but 0 eligible pairs for this filter &amp; match type.
+                  {t('adminMatches.previewNoPairs', { count: preview.candidateArtifactCount })}
                 </p>
               )}
             </div>
@@ -408,7 +422,9 @@ export function AdminMatchesTab() {
               onClick={() => previewMutation.mutate()}
             >
               <RefreshCw className="h-3.5 w-3.5" />
-              {previewMutation.isPending ? 'Calculating...' : 'Preview Split'}
+              {previewMutation.isPending
+                ? t('adminMatches.calculating')
+                : t('adminMatches.previewSplit')}
             </Button>
             <Button
               variant="solid"
@@ -416,7 +432,9 @@ export function AdminMatchesTab() {
               onClick={() => createMatchMutation.mutate()}
             >
               <Plus className="h-3.5 w-3.5" />
-              {createMatchMutation.isPending ? 'Creating...' : 'Create Match & Generate Tickets'}
+              {createMatchMutation.isPending
+                ? t('adminMatches.creating')
+                : t('adminMatches.createMatchBtn')}
             </Button>
           </div>
         </CardBody>
@@ -426,10 +444,13 @@ export function AdminMatchesTab() {
 
       <section className="grid grid-cols-1 gap-grid-gap xl:grid-cols-12">
         <Card className="xl:col-span-4">
-          <CardTitle>Evaluation Matches</CardTitle>
+          <CardTitle>{t('adminMatches.evaluationMatchesTitle')}</CardTitle>
           <CardBody className="mt-4">
             {(matchesQuery.data?.matches ?? []).length === 0 ? (
-              <EmptyState title="No matches yet" hint="Create your first match above." />
+              <EmptyState
+                title={t('adminMatches.noMatchesTitle')}
+                hint={t('adminMatches.noMatchesHint')}
+              />
             ) : (
               <div className="space-y-2">
                 {(matchesQuery.data?.matches ?? []).map((m) => {
@@ -449,11 +470,16 @@ export function AdminMatchesTab() {
                     >
                       <div className="flex items-start justify-between gap-2">
                         <span className="text-[12.5px] font-bold text-ink">{m.name}</span>
-                        <Badge variant={active ? 'solid' : 'outline'}>{m.status}</Badge>
+                        <Badge variant={active ? 'solid' : 'outline'}>
+                          {tMatchStatus(m.status)}
+                        </Badge>
                       </div>
                       <p className="mt-1 font-mono text-[10px] text-muted">
-                        {m.pairCount} pairs · {m.ticketCount} tickets · {m.splitConfig.overlapCount}
-                        × overlap
+                        {t('adminMatches.matchListMeta', {
+                          pairs: m.pairCount,
+                          tickets: m.ticketCount,
+                          overlap: m.splitConfig.overlapCount,
+                        })}
                       </p>
                     </button>
                   );
@@ -464,35 +490,47 @@ export function AdminMatchesTab() {
         </Card>
 
         <Card className="xl:col-span-8">
-          <CardTitle>{matchDetailQuery.data?.match.name ?? 'Select a Match'}</CardTitle>
+          <CardTitle>
+            {matchDetailQuery.data?.match.name ?? t('adminMatches.selectMatchTitle')}
+          </CardTitle>
           {matchDetailQuery.data && (
-            <CardSubtitle>{matchDetailQuery.data.pairCount} canonical pairs</CardSubtitle>
+            <CardSubtitle>
+              {t('adminMatches.canonicalPairs', { count: matchDetailQuery.data.pairCount })}
+            </CardSubtitle>
           )}
 
           <CardBody className="mt-4">
             {!matchDetailQuery.data ? (
-              <p className="text-muted">
-                Select a match on the left to inspect and assign its tickets.
-              </p>
+              <p className="text-muted">{t('adminMatches.selectMatchPrompt')}</p>
             ) : (
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-grid pb-3">
                   <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted">
-                    <span>Type: {matchDetailQuery.data.match.matchType}</span>
-                    <span>·</span>
                     <span>
-                      BA swap:{' '}
-                      {Math.round(matchDetailQuery.data.match.splitConfig.positionSwapRatio * 100)}%
+                      {t('adminMatches.typeMeta', {
+                        type: tMatchType(matchDetailQuery.data.match.matchType, true),
+                      })}
                     </span>
                     <span>·</span>
                     <span>
-                      Check ratio:{' '}
-                      {Math.round(matchDetailQuery.data.match.splitConfig.intraRepeatRatio * 100)}%
+                      {t('adminMatches.baSwapMeta', {
+                        pct: Math.round(
+                          matchDetailQuery.data.match.splitConfig.positionSwapRatio * 100,
+                        ),
+                      })}
+                    </span>
+                    <span>·</span>
+                    <span>
+                      {t('adminMatches.checkRatioMeta', {
+                        pct: Math.round(
+                          matchDetailQuery.data.match.splitConfig.intraRepeatRatio * 100,
+                        ),
+                      })}
                     </span>
                   </div>
 
                   <Select
-                    aria-label="Match status"
+                    aria-label={t('adminMatches.matchStatusAria')}
                     value={matchDetailQuery.data.match.status}
                     autoWidth
                     onChange={(e) =>
@@ -502,15 +540,15 @@ export function AdminMatchesTab() {
                       })
                     }
                   >
-                    <option value="draft">draft</option>
-                    <option value="active">active</option>
-                    <option value="completed">completed</option>
-                    <option value="archived">archived</option>
+                    <option value="draft">{tMatchStatus('draft')}</option>
+                    <option value="active">{tMatchStatus('active')}</option>
+                    <option value="completed">{tMatchStatus('completed')}</option>
+                    <option value="archived">{tMatchStatus('archived')}</option>
                   </Select>
                 </div>
 
                 {assignError && (
-                  <Alert severity="important" title="Assignment blocked">
+                  <Alert severity="important" title={t('adminMatches.assignmentBlockedTitle')}>
                     {assignError}
                   </Alert>
                 )}
@@ -519,44 +557,46 @@ export function AdminMatchesTab() {
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>Ticket</TableHead>
-                        <TableHead>Status</TableHead>
-                        <TableHead numeric>Items (AB/BA/Chk)</TableHead>
-                        <TableHead>Annotator</TableHead>
-                        <TableHead>Reviewer</TableHead>
+                        <TableHead>{t('adminMatches.colTicket')}</TableHead>
+                        <TableHead>{t('adminMatches.colStatus')}</TableHead>
+                        <TableHead numeric>{t('adminMatches.colItemsStats')}</TableHead>
+                        <TableHead>{t('adminMatches.colAnnotator')}</TableHead>
+                        <TableHead>{t('adminMatches.colReviewer')}</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {matchDetailQuery.data.tickets.map((t) => (
-                        <TableRow key={t.id}>
+                      {matchDetailQuery.data.tickets.map((tk) => (
+                        <TableRow key={tk.id}>
                           <TableCell>
                             <span className="font-mono font-bold text-ink">
-                              #{t.sequenceNumber} (r{t.revision})
+                              #{tk.sequenceNumber} (r{tk.revision})
                             </span>
                           </TableCell>
                           <TableCell>
-                            <Status state={ticketStatusState(t.status)}>
-                              {t.status.replace('_', ' ')}
+                            <Status state={ticketStatusState(tk.status)}>
+                              {tTicketStatus(tk.status)}
                             </Status>
                           </TableCell>
                           <TableCell numeric quiet>
-                            {t.itemStats.total} ({t.itemStats.ab}/{t.itemStats.ba}/
-                            {t.itemStats.checks})
+                            {tk.itemStats.total} ({tk.itemStats.ab}/{tk.itemStats.ba}/
+                            {tk.itemStats.checks})
                           </TableCell>
                           <TableCell>
                             <select
-                              aria-label={`Assign annotator for ticket #${t.sequenceNumber}`}
+                              aria-label={t('adminMatches.assignAnnotatorAria', {
+                                num: tk.sequenceNumber,
+                              })}
                               className="nx-select nx-select--auto text-[11px]"
-                              value={t.annotatorId ?? ''}
+                              value={tk.annotatorId ?? ''}
                               disabled={assignTicketMutation.isPending}
                               onChange={(e) =>
                                 assignTicketMutation.mutate({
-                                  ticketId: t.id,
+                                  ticketId: tk.id,
                                   annotatorId: e.target.value || null,
                                 })
                               }
                             >
-                              <option value="">Unassigned (open)</option>
+                              <option value="">{t('adminMatches.unassignedOpen')}</option>
                               {annotators.map((a) => (
                                 <option key={a.id} value={a.id}>
                                   {a.name}
@@ -566,18 +606,20 @@ export function AdminMatchesTab() {
                           </TableCell>
                           <TableCell>
                             <select
-                              aria-label={`Assign reviewer for ticket #${t.sequenceNumber}`}
+                              aria-label={t('adminMatches.assignReviewerAria', {
+                                num: tk.sequenceNumber,
+                              })}
                               className="nx-select nx-select--auto text-[11px]"
-                              value={t.reviewerId ?? ''}
+                              value={tk.reviewerId ?? ''}
                               disabled={assignTicketMutation.isPending}
                               onChange={(e) =>
                                 assignTicketMutation.mutate({
-                                  ticketId: t.id,
+                                  ticketId: tk.id,
                                   reviewerId: e.target.value || null,
                                 })
                               }
                             >
-                              <option value="">Any reviewer</option>
+                              <option value="">{t('adminMatches.anyReviewer')}</option>
                               {reviewers.map((r) => (
                                 <option key={r.id} value={r.id}>
                                   {r.name}

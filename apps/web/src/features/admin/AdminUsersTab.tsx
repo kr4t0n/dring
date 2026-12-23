@@ -19,11 +19,13 @@ import {
   TableRow,
 } from '../../components/nodex/table/component';
 import { apiRequest, type AdminUserDto } from '../../lib/api';
+import { useI18n } from '../../lib/i18n';
 
 const ALL_ROLES: UserRole[] = ['annotator', 'reviewer', 'viewer', 'admin'];
 
 export function AdminUsersTab() {
   const queryClient = useQueryClient();
+  const { t, tRole } = useI18n();
 
   const [newName, setNewName] = useState('');
   const [newEmail, setNewEmail] = useState('');
@@ -50,7 +52,10 @@ export function AdminUsersTab() {
         }),
       }),
     onSuccess: (res) => {
-      setFeedback({ kind: 'note', text: `Created user ${res.user.email}.` });
+      setFeedback({
+        kind: 'note',
+        text: t('adminUsers.createdUser', { email: res.user.email }),
+      });
       setNewName('');
       setNewEmail('');
       setNewPassword('');
@@ -60,7 +65,7 @@ export function AdminUsersTab() {
     onError: (err) => {
       setFeedback({
         kind: 'important',
-        text: err instanceof Error ? err.message : 'Failed to create user.',
+        text: err instanceof Error ? err.message : t('adminUsers.createFailed'),
       });
     },
   });
@@ -80,13 +85,13 @@ export function AdminUsersTab() {
         body: JSON.stringify({ roles, isActive }),
       }),
     onSuccess: () => {
-      setFeedback({ kind: 'note', text: 'Updated user roles and account status.' });
+      setFeedback({ kind: 'note', text: t('adminUsers.updatedUser') });
       void queryClient.invalidateQueries({ queryKey: ['admin-users'] });
     },
     onError: (err) => {
       setFeedback({
         kind: 'important',
-        text: err instanceof Error ? err.message : 'Failed to update user roles.',
+        text: err instanceof Error ? err.message : t('adminUsers.updateFailed'),
       });
     },
   });
@@ -113,32 +118,36 @@ export function AdminUsersTab() {
       {feedback && (
         <Alert
           severity={feedback.kind}
-          title={feedback.kind === 'important' ? 'User update failed' : 'User directory updated'}
+          title={
+            feedback.kind === 'important'
+              ? t('adminUsers.updateErrorTitle')
+              : t('adminUsers.updateSuccessTitle')
+          }
         >
           {feedback.text}
         </Alert>
       )}
 
       <Card>
-        <CardTitle>Create Account</CardTitle>
+        <CardTitle>{t('adminUsers.createAccountTitle')}</CardTitle>
 
         <CardBody className="mt-4 space-y-4">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             <Input
-              label="Full Name"
-              placeholder="e.g. Jordan Kim"
+              label={t('adminUsers.fullNameLabel')}
+              placeholder={t('adminUsers.fullNamePlaceholder')}
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
             />
             <Input
-              label="Email"
+              label={t('adminUsers.emailLabel')}
               type="email"
-              placeholder="jordan@dring.local"
+              placeholder={t('adminUsers.emailPlaceholder')}
               value={newEmail}
               onChange={(e) => setNewEmail(e.target.value)}
             />
             <Input
-              label="Initial Password (min 8 chars)"
+              label={t('adminUsers.passwordLabel')}
               type="password"
               placeholder="••••••••"
               value={newPassword}
@@ -151,7 +160,7 @@ export function AdminUsersTab() {
               {ALL_ROLES.map((role) => (
                 <Checkbox
                   key={role}
-                  label={role}
+                  label={tRole(role)}
                   checked={newRoles.includes(role)}
                   onChange={() => toggleNewRole(role)}
                 />
@@ -169,7 +178,9 @@ export function AdminUsersTab() {
               onClick={() => createUserMutation.mutate()}
             >
               <UserPlus className="h-3.5 w-3.5" />
-              {createUserMutation.isPending ? 'Creating...' : 'Create User'}
+              {createUserMutation.isPending
+                ? t('adminUsers.creating')
+                : t('adminUsers.createUserBtn')}
             </Button>
           </div>
         </CardBody>
@@ -178,16 +189,16 @@ export function AdminUsersTab() {
       <Rule />
 
       <Card>
-        <CardTitle>Users &amp; Role Matrix</CardTitle>
+        <CardTitle>{t('adminUsers.matrixTitle')}</CardTitle>
 
         <CardBody className="mt-4 overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>User</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Roles</TableHead>
-                <TableHead numeric>Account</TableHead>
+                <TableHead>{t('adminUsers.colUser')}</TableHead>
+                <TableHead>{t('adminUsers.colStatus')}</TableHead>
+                <TableHead>{t('adminUsers.colRoles')}</TableHead>
+                <TableHead numeric>{t('adminUsers.colAccount')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -201,7 +212,7 @@ export function AdminUsersTab() {
                   </TableCell>
                   <TableCell>
                     <Status state={u.isActive ? 'done' : 'idle'}>
-                      {u.isActive ? 'active' : 'disabled'}
+                      {u.isActive ? t('adminUsers.statusActive') : t('adminUsers.statusDisabled')}
                     </Status>
                   </TableCell>
                   <TableCell>
@@ -216,7 +227,7 @@ export function AdminUsersTab() {
                             onClick={() => toggleExistingRole(u, role)}
                             className="cursor-pointer border-0 bg-transparent p-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink"
                           >
-                            <Badge variant={active ? 'solid' : 'outline'}>{role}</Badge>
+                            <Badge variant={active ? 'solid' : 'outline'}>{tRole(role)}</Badge>
                           </button>
                         );
                       })}
@@ -234,7 +245,7 @@ export function AdminUsersTab() {
                         })
                       }
                     >
-                      {u.isActive ? 'Disable' : 'Reactivate'}
+                      {u.isActive ? t('adminUsers.disableBtn') : t('adminUsers.reactivateBtn')}
                     </Button>
                   </TableCell>
                 </TableRow>

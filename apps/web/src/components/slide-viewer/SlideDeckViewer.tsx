@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight, Maximize2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { SignedPreviewSlide } from '../../lib/api';
+import { useI18n } from '../../lib/i18n';
 import { Button } from '../nodex/button/component';
 import { Dialog } from '../nodex/dialog/component';
 
@@ -23,6 +24,7 @@ export function SlideDeckViewer({
   viewMode,
   highlighted = false,
 }: SlideDeckViewerProps) {
+  const { t } = useI18n();
   const [lightboxOpen, setLightboxOpen] = useState(false);
 
   const safeIndex = Math.min(Math.max(0, activeSlideIndex), Math.max(0, slides.length - 1));
@@ -46,7 +48,7 @@ export function SlideDeckViewer({
   if (!currentSlide) {
     return (
       <div className="rounded-card border border-grid p-6 text-muted">
-        No slide previews available.
+        {t('viewer.noSlides')}
       </div>
     );
   }
@@ -61,9 +63,7 @@ export function SlideDeckViewer({
       <div className="mb-3 flex items-baseline justify-between gap-2">
         <div>
           <h3 className="text-[14px] font-bold tracking-[-0.015em] text-ink">{title}</h3>
-          {subtitle && (
-            <p className="text-[10.5px] text-muted">{subtitle}</p>
-          )}
+          {subtitle && <p className="text-[10.5px] text-muted">{subtitle}</p>}
         </div>
         <div className="flex items-center gap-2">
           {!isSingleSlide && (
@@ -74,7 +74,7 @@ export function SlideDeckViewer({
           <Button
             variant="quiet"
             onClick={() => setLightboxOpen(true)}
-            aria-label={`Zoom ${title} slide ${safeIndex + 1}`}
+            aria-label={t('viewer.zoomSlideAria', { title, num: safeIndex + 1 })}
           >
             <Maximize2 className="h-3.5 w-3.5" />
           </Button>
@@ -88,11 +88,11 @@ export function SlideDeckViewer({
               type="button"
               onClick={() => setLightboxOpen(true)}
               className="block w-full cursor-zoom-in focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink"
-              aria-label={`Inspect ${title} slide ${safeIndex + 1} full size`}
+              aria-label={t('viewer.inspectSlideAria', { title, num: safeIndex + 1 })}
             >
               <img
                 src={currentSlide.imageUrl}
-                alt={`${title} — slide ${safeIndex + 1}`}
+                alt={t('viewer.slideAlt', { title, num: safeIndex + 1 })}
                 className="aspect-video w-full object-contain"
               />
             </button>
@@ -104,10 +104,10 @@ export function SlideDeckViewer({
                 variant="outline"
                 disabled={safeIndex <= 0}
                 onClick={() => onSlideIndexChange(safeIndex - 1)}
-                aria-label={`Previous slide on ${title}`}
+                aria-label={t('viewer.prevSlideAria', { title })}
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
-                Prev
+                {t('common.prev')}
               </Button>
 
               <div className="flex items-center gap-1.5 overflow-x-auto py-0.5">
@@ -116,16 +116,18 @@ export function SlideDeckViewer({
                     key={slide.index}
                     type="button"
                     onClick={() => onSlideIndexChange(idx)}
-                    aria-label={`Jump to slide ${idx + 1} on ${title}`}
+                    aria-label={t('viewer.jumpToSlideAria', { title, num: idx + 1 })}
                     aria-current={idx === safeIndex ? 'true' : undefined}
                     className={[
                       'h-9 w-16 shrink-0 overflow-hidden rounded-[6px] border transition-colors duration-control',
-                      idx === safeIndex ? 'border-ink ring-1 ring-ink' : 'border-grid opacity-75 hover:opacity-100',
+                      idx === safeIndex
+                        ? 'border-ink ring-1 ring-ink'
+                        : 'border-grid opacity-75 hover:opacity-100',
                     ].join(' ')}
                   >
                     <img
                       src={slide.imageUrl}
-                      alt={`${title} thumbnail ${idx + 1}`}
+                      alt={t('viewer.thumbnailAlt', { title, num: idx + 1 })}
                       className="h-full w-full object-cover"
                       loading="lazy"
                     />
@@ -137,9 +139,9 @@ export function SlideDeckViewer({
                 variant="outline"
                 disabled={safeIndex >= slides.length - 1}
                 onClick={() => onSlideIndexChange(safeIndex + 1)}
-                aria-label={`Next slide on ${title}`}
+                aria-label={t('viewer.nextSlideAria', { title })}
               >
-                Next
+                {t('common.next')}
                 <ChevronRight className="h-3.5 w-3.5" />
               </Button>
             </div>
@@ -162,13 +164,13 @@ export function SlideDeckViewer({
             >
               <img
                 src={slide.imageUrl}
-                alt={`${title} slide ${idx + 1}`}
+                alt={t('viewer.slideAlt', { title, num: idx + 1 })}
                 className="aspect-video w-full object-contain"
                 loading="lazy"
               />
               <div className="flex items-center justify-between border-t border-grid px-2.5 py-1 text-[9.5px] uppercase tracking-[0.08em] text-muted">
-                <span>Slide {idx + 1}</span>
-                <span>Zoom</span>
+                <span>{t('viewer.slideLabel', { num: idx + 1 })}</span>
+                <span>{t('viewer.zoom')}</span>
               </div>
             </button>
           ))}
@@ -182,7 +184,11 @@ export function SlideDeckViewer({
         title={
           isSingleSlide
             ? title
-            : `${title} — Slide ${safeIndex + 1} of ${slides.length}`
+            : t('viewer.slideOfTitle', {
+                title,
+                current: safeIndex + 1,
+                total: slides.length,
+              })
         }
         description={subtitle}
         actions={
@@ -194,21 +200,21 @@ export function SlideDeckViewer({
                   disabled={safeIndex <= 0}
                   onClick={() => onSlideIndexChange(safeIndex - 1)}
                 >
-                  Prev Slide
+                  {t('viewer.prevSlide')}
                 </Button>
                 <Button
                   variant="outline"
                   disabled={safeIndex >= slides.length - 1}
                   onClick={() => onSlideIndexChange(safeIndex + 1)}
                 >
-                  Next Slide
+                  {t('viewer.nextSlide')}
                 </Button>
               </div>
             ) : (
               <div />
             )}
             <Button variant="solid" onClick={() => setLightboxOpen(false)}>
-              Close
+              {t('common.close')}
             </Button>
           </div>
         }
@@ -216,7 +222,7 @@ export function SlideDeckViewer({
         <div className="mt-3 overflow-hidden rounded-[10px] border border-grid">
           <img
             src={currentSlide.imageUrl}
-            alt={`${title} slide ${safeIndex + 1} zoomed`}
+            alt={t('viewer.zoomedAlt', { title, num: safeIndex + 1 })}
             className="aspect-video w-full object-contain"
           />
         </div>

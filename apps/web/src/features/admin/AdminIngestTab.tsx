@@ -10,25 +10,43 @@ import { apiRequest, type IngestManifestResponse } from '../../lib/api';
 
 const SAMPLE_MANIFEST = JSON.stringify(
   {
-    items: [
+    models: [
+      {
+        name: 'Canvas-Pro-3',
+        provider: 'dring-internal',
+        version: '3.1',
+      },
+    ],
+    tasks: [
+      {
+        externalKey: 'task-q4-roadmap',
+        category: 'slides',
+        domain: 'Product Strategy',
+        title: 'Q4 Product Strategy Deck',
+      },
+    ],
+    prompts: [
+      {
+        taskExternalKey: 'task-q4-roadmap',
+        version: 1,
+        promptText:
+          'Create a 4-slide executive product strategy presentation covering market positioning, Q4 priorities, metrics, and risks.',
+      },
+    ],
+    artifacts: [
       {
         uuid: '8f1c9a0e-0001-4a00-8000-000000000099',
         category: 'slides',
         domain: 'Product Strategy',
-        task_id: 'task-q4-roadmap',
-        task_title: 'Q4 Product Strategy Deck',
-        prompt_id: 'prompt-q4-roadmap-v1',
-        prompt_text:
-          'Create a 4-slide executive product strategy presentation covering market positioning, Q4 priorities, metrics, and risks.',
-        model: 'Canvas-Pro-3',
-        model_provider: 'dring-internal',
-        model_version: '3.1',
+        taskExternalKey: 'task-q4-roadmap',
+        promptVersion: 1,
+        modelName: 'Canvas-Pro-3',
         trial: 1,
-        generated_at: new Date().toISOString(),
-        source_s3_key: 'artifacts/8f1c9a0e-0001-4a00-8000-000000000099/source.pptx',
-        source_mime_type:
+        timestamp: new Date().toISOString(),
+        sourceS3Key: 'artifacts/8f1c9a0e-0001-4a00-8000-000000000099/source.pptx',
+        sourceMimeType:
           'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-        preview_manifest: {
+        previewManifest: {
           kind: 'slides',
           slideCount: 2,
           aspectRatio: '16:9',
@@ -104,15 +122,15 @@ export function AdminIngestTab() {
         )}
         {result && (
           <Alert severity="note" title="Ingestion complete">
-            Ingested {result.ingested} artifacts ({result.modelsUpserted} models,{' '}
-            {result.tasksUpserted} tasks, {result.promptsUpserted} prompts upserted).
+            Upserted {result.artifactsUpserted} artifacts ({result.modelsUpserted} models,{' '}
+            {result.tasksUpserted} tasks, {result.promptsUpserted} prompts).
           </Alert>
         )}
 
         <Textarea
           label="Manifest JSON"
           rows={14}
-          placeholder='Paste JSON matching { "items": [ { "uuid": "...", "category": "slides", ... } ] }'
+          placeholder='Paste JSON matching { "models": [...], "tasks": [...], "prompts": [...], "artifacts": [...] }'
           value={rawJson}
           onChange={(e) => setRawJson(e.target.value)}
           className="font-mono text-[11px]"

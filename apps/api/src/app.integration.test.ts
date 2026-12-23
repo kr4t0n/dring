@@ -1,0 +1,478 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { buildApp, type AppContext } from './app.js';
+import { userRoles, users } from './db/schema.js';
+import { hashPassword } from './services/password.js';
+
+const SHOULD_RUN = process.env.RUN_INTEGRATION_TESTS === 'true';
+
+function extractSessionCookie(headers: Record<string, unknown>): string {
+  const setCookie = headers['set-cookie'];
+  const list = Array.isArray(setCookie)
+    ? setCookie.map(String)
+    : typeof setCookie === 'string'
+      ? [setCookie]
+      : [];
+  const first = list.find((c) => c.startsWith('dring_session='));
+  if (!first) {
+    throw new Error('Missing dring_session cookie in response');
+  }
+  return first.split(';')[0]!;
+}
+
+describe.skipIf(!SHOULD_RUN)('dring end-to-end API integration (Postgres + RustFS S3)', () => {
+  let ctx: AppContext;
+  let adminCookie = '';
+  let annotator1Cookie = '';
+  let annotator2Cookie = '';
+  let reviewerCookie = '';
+  let viewerCookie = '';
+
+  const ids = {
+    admin: '',
+    annotator1: '',
+    annotator2: '',
+    reviewer: '',
+    viewer: '',
+  };
+
+  const uniqueSuffix = randomUUID().slice(0, 8);
+  const modelAlpha = `Alpha-Model-${uniqueSuffix}`;
+  const modelBeta = `Beta-Model-${uniqueSuffix}`;
+  const modelGamma = `Gamma-Model-${uniqueSuffix}`;
+
+  async function seedUser(email: string, name: string, roles: Array<'annotator' | 'reviewer' | 'viewer' | 'admin'>) {
+    const passwordHash = await hashPassword('integration-pass-123');
+    const [u] = await ctx.dbConn.db
+      .insert(users)
+      .values({ email, name, passwordHash, isActive: true })
+      .returning();
+    if (!u) throw new Error('Failed to insert user');
+    await ctx.dbConn.db.insert(userRoles).values(roles.map((role) => ({ userId: u.id, role })));
+    return u.id;
+  }
+
+  async function loginAs(email: string): Promise<string> {
+    const res = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: { email, password: 'integration-pass-123' },
+    });
+    expect(res.statusCode).toBe(200);
+    return extractSessionCookie(res.headers);
+  }
+
+  beforeAll(async () => {
+    ctx = await buildApp({ logger: false });
+    await ctx.s3.ensureBucket();
+    await ctx.app.ready();
+
+    ids.admin = await seedUser(`admin-${uniqueSuffix}@dring.test`, 'Admin Test', ['admin']);
+    ids.annotator1 = await seedUser(`ann1-${uniqueSuffix}@dring.test`, 'Annotator One', ['annotator']);
+    ids.annotator2 = await seedUser(`ann2-${uniqueSuffix}@dring.test`, 'Annotator Two', ['annotator']);
+    ids.reviewer = await seedUser(`rev-${uniqueSuffix}@dring.test`, 'Reviewer One', ['reviewer']);
+    ids.viewer = await seedUser(`view-${uniqueSuffix}@dring.test`, 'Viewer One', ['viewer']);
+
+    adminCookie = await loginAs(`admin-${uniqueSuffix}@dring.test`);
+    annotator1Cookie = await loginAs(`ann1-${uniqueSuffix}@dring.test`);
+    annotator2Cookie = await loginAs(`ann2-${uniqueSuffix}@dring.test`);
+    reviewerCookie = await loginAs(`rev-${uniqueSuffix}@dring.test`);
+    viewerCookie = await loginAs(`view-${uniqueSuffix}@dring.test`);
+  });
+
+  afterAll(async () => {
+    if (ctx) {
+      await ctx.app.close();
+    }
+  });
+
+  it('enforces health check, session auth, and strict RBAC boundaries', async () => {
+    const health = await ctx.app.inject({ method: 'GET', url: '/health' });
+    expect(health.statusCode).toBe(200);
+    expect(health.json()).toEqual({ status: 'ok', service: 'dring-api' });
+
+    const me = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/auth/me',
+      headers: { cookie: annotator1Cookie },
+    });
+    expect(me.statusCode).toBe(200);
+    expect(me.json().user.roles).toEqual(['annotator']);
+
+    const forbiddenAdmin = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/admin/users',
+      headers: { cookie: annotator1Cookie },
+    });
+    expect(forbiddenAdmin.statusCode).toBe(403);
+
+    const forbiddenAnalytics = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/admin/analytics',
+      headers: { cookie: viewerCookie },
+    });
+    expect(forbiddenAnalytics.statusCode).toBe(403);
+  });
+
+  it('runs the full ingest → match split → blind annotate → reject/revise → approve → benchmark & analytics pipeline', async () => {
+    // 1. Upload 6 real artifacts (2 tasks x 3 models) to RustFS S3 and ingest via POST /api/admin/ingest
+    const taskDefs = [
+      { key: `task-int-1-${uniqueSuffix}`, title: 'Integration Deck 1', domain: 'Strategy' },
+      { key: `task-int-2-${uniqueSuffix}`, title: 'Integration Deck 2', domain: 'Engineering' },
+    ];
+    const modelNames = [modelAlpha, modelBeta, modelGamma];
+
+    const manifest = {
+      models: modelNames.map((name) => ({
+        name,
+        provider: 'dring-test-provider',
+        version: '1.0',
+      })),
+      tasks: taskDefs.map((t) => ({
+        externalKey: t.key,
+        category: 'slides' as const,
+        domain: t.domain,
+        title: t.title,
+      })),
+      prompts: taskDefs.map((t) => ({
+        taskExternalKey: t.key,
+        version: 1,
+        promptText: `Generate a slide deck for ${t.title}`,
+      })),
+      artifacts: [] as Array<Record<string, unknown>>,
+    };
+
+    for (const taskDef of taskDefs) {
+      for (const modelName of modelNames) {
+        const artifactUuid = randomUUID();
+        const sourceKey = `integration/${artifactUuid}/source.pptx`;
+        const slide0Key = `integration/${artifactUuid}/slides/slide-001.svg`;
+        const slide1Key = `integration/${artifactUuid}/slides/slide-002.svg`;
+
+        await ctx.s3.putObject({
+          key: sourceKey,
+          body: Buffer.from('synthetic-pptx-bytes'),
+          contentType: 'application/octet-stream',
+        });
+        await ctx.s3.putObject({
+          key: slide0Key,
+          body: Buffer.from(
+            `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720"><rect width="100%" height="100%" fill="#F0EFEB"/><text x="40" y="80">${taskDef.title} S1</text></svg>`,
+          ),
+          contentType: 'image/svg+xml',
+        });
+        await ctx.s3.putObject({
+          key: slide1Key,
+          body: Buffer.from(
+            `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720"><rect width="100%" height="100%" fill="#F0EFEB"/><text x="40" y="80">${taskDef.title} S2</text></svg>`,
+          ),
+          contentType: 'image/svg+xml',
+        });
+
+        manifest.artifacts.push({
+          uuid: artifactUuid,
+          category: 'slides',
+          domain: taskDef.domain,
+          taskExternalKey: taskDef.key,
+          promptVersion: 1,
+          modelName,
+          trial: 1,
+          timestamp: new Date().toISOString(),
+          sourceS3Key: sourceKey,
+          sourceMimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+          previewManifest: {
+            kind: 'slides',
+            slideCount: 2,
+            aspectRatio: '16:9',
+            slides: [
+              { index: 0, imageS3Key: slide0Key, width: 1280, height: 720 },
+              { index: 1, imageS3Key: slide1Key, width: 1280, height: 720 },
+            ],
+          },
+        });
+      }
+    }
+
+    const ingestRes = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/admin/ingest?verifyS3=true',
+      headers: { cookie: adminCookie },
+      payload: manifest,
+    });
+    expect(ingestRes.statusCode).toBe(201);
+    expect(ingestRes.json().artifactsUpserted).toBe(6);
+
+    // 2. Fetch model IDs and create an overlapped match (2 layers -> 2 tickets covering 6 pairs each + swap checks)
+    const filtersRes = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/artifacts/filters',
+      headers: { cookie: adminCookie },
+    });
+    expect(filtersRes.statusCode).toBe(200);
+    const createdModelIds = (filtersRes.json().models as Array<{ id: string; name: string }>)
+      .filter((m) => modelNames.includes(m.name))
+      .map((m) => m.id);
+    expect(createdModelIds).toHaveLength(3);
+
+    const createMatchRes = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/admin/matches',
+      headers: { cookie: adminCookie },
+      payload: {
+        name: `Integration Arena ${uniqueSuffix}`,
+        description: 'End-to-end integration test match',
+        category: 'slides',
+        matchType: 'multi_model_pool',
+        modelIds: createdModelIds,
+        splitConfig: {
+          ticketSize: 6,
+          overlapCount: 2,
+          positionSwapRatio: 0.5,
+          intraRepeatRatio: 0.25,
+          seed: 42,
+        },
+        generateTicketsNow: true,
+      },
+    });
+    expect(createMatchRes.statusCode).toBe(201);
+    const matchId: string = createMatchRes.json().match.id;
+    expect(createMatchRes.json().pairCount).toBe(6);
+
+    const matchDetailRes = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/admin/matches/${matchId}`,
+      headers: { cookie: adminCookie },
+    });
+    expect(matchDetailRes.statusCode).toBe(200);
+    const matchTickets = matchDetailRes.json().tickets as Array<{ id: string }>;
+    expect(matchTickets).toHaveLength(2);
+    const ticket1Id = matchTickets[0]!.id;
+    const ticket2Id = matchTickets[1]!.id;
+
+    // 3. Assign tickets & assert conflict-of-interest + overlap guardrails
+    const selfReviewRes = await ctx.app.inject({
+      method: 'PATCH',
+      url: `/api/admin/tickets/${ticket1Id}/assign`,
+      headers: { cookie: adminCookie },
+      payload: { annotatorId: ids.annotator1, reviewerId: ids.annotator1 },
+    });
+    expect(selfReviewRes.statusCode).toBe(409);
+
+    const assign1Res = await ctx.app.inject({
+      method: 'PATCH',
+      url: `/api/admin/tickets/${ticket1Id}/assign`,
+      headers: { cookie: adminCookie },
+      payload: { annotatorId: ids.annotator1, reviewerId: ids.reviewer },
+    });
+    expect(assign1Res.statusCode).toBe(200);
+
+    // Assigning overlapping ticket2 to the same annotator1 must be blocked with 409
+    const overlapConflictRes = await ctx.app.inject({
+      method: 'PATCH',
+      url: `/api/admin/tickets/${ticket2Id}/assign`,
+      headers: { cookie: adminCookie },
+      payload: { annotatorId: ids.annotator1 },
+    });
+    expect(overlapConflictRes.statusCode).toBe(409);
+
+    const assign2Res = await ctx.app.inject({
+      method: 'PATCH',
+      url: `/api/admin/tickets/${ticket2Id}/assign`,
+      headers: { cookie: adminCookie },
+      payload: { annotatorId: ids.annotator2, reviewerId: ids.reviewer },
+    });
+    expect(assign2Res.statusCode).toBe(200);
+
+    // 4. Annotator 1 opens blind workspace -> verify ZERO model metadata leakage!
+    const ws1Res = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/tickets/${ticket1Id}/workspace`,
+      headers: { cookie: annotator1Cookie },
+    });
+    expect(ws1Res.statusCode).toBe(200);
+    const rawWs1Body = ws1Res.body;
+    for (const secretModel of modelNames) {
+      expect(rawWs1Body).not.toContain(secretModel);
+    }
+    expect(rawWs1Body).not.toContain('dring-test-provider');
+    expect(rawWs1Body).not.toContain('displayOrder');
+
+    const ws1Items = ws1Res.json().items as Array<{ ticketItemId: string }>;
+    expect(ws1Items.length).toBeGreaterThanOrEqual(7); // 6 base + >=1 consistency check
+
+    // Annotate and submit Ticket 1
+    for (let i = 0; i < ws1Items.length; i++) {
+      const item = ws1Items[i]!;
+      const choice = i % 2 === 0 ? 'left' : 'right';
+      const saveRes = await ctx.app.inject({
+        method: 'PUT',
+        url: `/api/tickets/${ticket1Id}/items/${item.ticketItemId}/annotation`,
+        headers: { cookie: annotator1Cookie },
+        payload: {
+          rawOverallChoice: choice,
+          rawDimensionScores: {
+            visual_aesthetics: choice === 'left' ? -1 : 1,
+            layout_hierarchy: choice === 'left' ? -1 : 1,
+            content_fidelity: 0,
+            coherence_flow: choice === 'left' ? -1 : 1,
+          },
+          note: `Evaluation note for item ${i + 1}`,
+          timeSpentMs: 18_000,
+          isDraft: true,
+        },
+      });
+      expect(saveRes.statusCode).toBe(200);
+    }
+
+    const submit1Res = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/tickets/${ticket1Id}/submit`,
+      headers: { cookie: annotator1Cookie },
+    });
+    expect(submit1Res.statusCode).toBe(200);
+
+    // 5. Reviewer inspects Ticket 1 blindly, REJECTS with item feedback, annotator revises & resubmits, reviewer APPROVES
+    const revInspect1 = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/reviews/tickets/${ticket1Id}`,
+      headers: { cookie: reviewerCookie },
+    });
+    expect(revInspect1.statusCode).toBe(200);
+    for (const secretModel of modelNames) {
+      expect(revInspect1.body).not.toContain(secretModel);
+    }
+
+    const rejectRes = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/reviews/tickets/${ticket1Id}`,
+      headers: { cookie: reviewerCookie },
+      payload: {
+        decision: 'rejected',
+        summaryComment: 'Please add clearer reasoning on item 1 layout contrast.',
+        itemFeedback: {
+          [ws1Items[0]!.ticketItemId]: {
+            flagged: true,
+            comment: 'Re-check visual hierarchy on slide 2.',
+          },
+        },
+      },
+    });
+    expect(rejectRes.statusCode).toBe(201);
+    expect(rejectRes.json().ticket.status).toBe('rejected');
+    expect(rejectRes.json().ticket.revision).toBe(2);
+
+    // Annotator revises flagged item (prior drafts carried forward automatically into revision 2!)
+    const reviseRes = await ctx.app.inject({
+      method: 'PUT',
+      url: `/api/tickets/${ticket1Id}/items/${ws1Items[0]!.ticketItemId}/annotation`,
+      headers: { cookie: annotator1Cookie },
+      payload: {
+        rawOverallChoice: 'left',
+        rawDimensionScores: {
+          visual_aesthetics: -2,
+          layout_hierarchy: -1,
+          content_fidelity: 0,
+          coherence_flow: -1,
+        },
+        note: 'Revised after reviewer feedback: clearer slide 2 contrast and hierarchy on Left.',
+        timeSpentMs: 24_000,
+        isDraft: true,
+      },
+    });
+    expect(reviseRes.statusCode).toBe(200);
+
+    const resubmit1Res = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/tickets/${ticket1Id}/submit`,
+      headers: { cookie: annotator1Cookie },
+    });
+    expect(resubmit1Res.statusCode).toBe(200);
+
+    const approve1Res = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/reviews/tickets/${ticket1Id}`,
+      headers: { cookie: reviewerCookie },
+      payload: { decision: 'approved', summaryComment: 'Solid revision.' },
+    });
+    expect(approve1Res.statusCode).toBe(201);
+    expect(approve1Res.json().ticket.status).toBe('approved');
+
+    // 6. Annotator 2 completes Ticket 2 and Reviewer approves it -> gives us 2x overlap for κ & α!
+    const ws2Res = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/tickets/${ticket2Id}/workspace`,
+      headers: { cookie: annotator2Cookie },
+    });
+    expect(ws2Res.statusCode).toBe(200);
+    const ws2Items = ws2Res.json().items as Array<{ ticketItemId: string }>;
+
+    for (let i = 0; i < ws2Items.length; i++) {
+      const item = ws2Items[i]!;
+      await ctx.app.inject({
+        method: 'PUT',
+        url: `/api/tickets/${ticket2Id}/items/${item.ticketItemId}/annotation`,
+        headers: { cookie: annotator2Cookie },
+        payload: {
+          rawOverallChoice: i % 3 === 0 ? 'tie' : 'right',
+          rawDimensionScores: {
+            visual_aesthetics: 1,
+            layout_hierarchy: 0,
+            content_fidelity: 1,
+            coherence_flow: 0,
+          },
+          note: `Annotator 2 item ${i + 1}`,
+          timeSpentMs: 22_000,
+          isDraft: true,
+        },
+      });
+    }
+    await ctx.app.inject({
+      method: 'POST',
+      url: `/api/tickets/${ticket2Id}/submit`,
+      headers: { cookie: annotator2Cookie },
+    });
+    await ctx.app.inject({
+      method: 'POST',
+      url: `/api/reviews/tickets/${ticket2Id}`,
+      headers: { cookie: reviewerCookie },
+      payload: { decision: 'approved', summaryComment: 'Approved.' },
+    });
+
+    // 7. Viewer fetches Benchmark + Artifact Gallery
+    const benchRes = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/benchmark?matchId=${matchId}`,
+      headers: { cookie: viewerCookie },
+    });
+    expect(benchRes.statusCode).toBe(200);
+    const bench = benchRes.json();
+    expect(bench.summary.modelsRanked).toBe(3);
+    expect(bench.summary.uniquePairsEvaluated).toBe(6);
+    expect(bench.leaderboard).toHaveLength(3);
+    expect(bench.winRateMatrix.models).toHaveLength(3);
+
+    const galleryRes = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/artifacts',
+      headers: { cookie: viewerCookie },
+    });
+    expect(galleryRes.statusCode).toBe(200);
+    expect(galleryRes.json().artifacts.length).toBeGreaterThanOrEqual(6);
+    expect(galleryRes.json().artifacts[0].sourceDownloadUrl).toContain('http://localhost:9000/');
+
+    // 8. Admin fetches Consistency & Quality Analytics
+    const analyticsRes = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/admin/analytics?matchId=${matchId}`,
+      headers: { cookie: adminCookie },
+    });
+    expect(analyticsRes.statusCode).toBe(200);
+    const analytics = analyticsRes.json();
+    expect(analytics.agreement.overlappedPairCount).toBe(6);
+    expect(analytics.agreement.annotatorPairs).toHaveLength(1);
+    expect(analytics.swapConsistency.checkedPairCount).toBeGreaterThanOrEqual(2);
+    expect(analytics.positionBias.overall.total).toBeGreaterThanOrEqual(12);
+    expect(analytics.overview.approvedReviews).toBe(2);
+    expect(analytics.overview.rejectedReviews).toBe(1);
+  });
+});

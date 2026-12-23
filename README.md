@@ -26,7 +26,7 @@
 cp .env.example .env
 ```
 
-2. Start PostgreSQL, MinIO (S3), API, and Web dev servers:
+2. Start PostgreSQL, RustFS (S3-compatible object store), API, and Web dev servers:
 
 ```bash
 docker compose up --build
@@ -42,7 +42,7 @@ docker compose exec api pnpm --filter @dring/api db:seed
 4. Open the app:
    - Web UI: `http://localhost:5173`
    - API Health: `http://localhost:4000/health`
-   - MinIO Console: `http://localhost:9001`
+   - RustFS S3 Console: `http://localhost:9001`
 
 ### Seeded Local Accounts (dev only)
 
@@ -56,7 +56,7 @@ All seeded accounts share the local dev password `dring-dev-pass`:
 
 ## Running Tests & Quality Checks
 
-### Full Dockerized Test Suite (isolated Postgres + MinIO)
+### Full Dockerized Test Suite (isolated Postgres 16 + RustFS S3)
 
 ```bash
 pnpm docker:test
@@ -90,7 +90,7 @@ See `.env.example` for the complete list:
 - `DATABASE_URL`: PostgreSQL connection string
 - `API_PORT`, `API_HOST`, `CORS_ORIGIN`: Fastify API binding and CORS origin
 - `JWT_SECRET`, `SESSION_COOKIE_NAME`, `COOKIE_SECURE`: HTTP-only JWT cookie settings
-- `S3_ENDPOINT`: Internal S3/MinIO endpoint used by the API (`http://minio:9000` in Docker)
+- `S3_ENDPOINT`: Internal S3 endpoint used by the API (`http://s3:9000` in Docker)
 - `S3_PUBLIC_ENDPOINT`: Browser-reachable S3 endpoint used when signing presigned GET URLs (`http://localhost:9000` in local Docker)
 - `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_FORCE_PATH_STYLE`, `S3_PRESIGN_TTL_SECONDS`: S3 credentials and presign config
 - `VITE_API_BASE_URL`: API base URL consumed by the Vite SPA
@@ -104,7 +104,7 @@ dring/
 │   └── web/                 # Vite React SPA, nodex Mono Editorial tokens & components, role workspaces
 ├── packages/
 │   └── shared/              # Shared Zod schemas, domain enums, rubric definitions, DTO types
-├── docker-compose.yml       # Local dev stack (Postgres, MinIO, API, Web)
+├── docker-compose.yml       # Local dev stack (Postgres 16, RustFS S3, API, Web)
 ├── docker-compose.test.yml  # Isolated ephemeral Docker integration test stack
 ├── .github/workflows/ci.yml # GitHub Actions CI pipeline
 ├── AGENTS.md                # Architecture & contributor guidance for AI agents

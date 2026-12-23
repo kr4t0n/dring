@@ -255,37 +255,35 @@ export interface ArtifactFiltersResponse {
 }
 
 export interface ModelLeaderboardRowDto {
+  modelId: string;
   modelName: string;
   elo: number;
-  eloCiLow: number;
-  eloCiHigh: number;
-  btScore: number;
+  ciLow: number;
+  ciHigh: number;
   wins: number;
   losses: number;
   ties: number;
   bothBad: number;
-  totalMatches: number;
+  totalComparisons: number;
   winRate: number;
 }
 
-export interface WinRateMatrixCellDto {
+export interface WinRateMatrixCountDto {
   wins: number;
   losses: number;
   ties: number;
-  bothBad: number;
   total: number;
-  winRatePct: number | null;
 }
 
 export interface WinRateMatrixDto {
   models: string[];
-  matrix: (number | null)[][];
-  cells: WinRateMatrixCellDto[][];
+  matrix: Array<Array<number | null>>;
+  counts: WinRateMatrixCountDto[][];
 }
 
 export interface DimensionProfileDto {
   modelName: string;
-  dimensionMeans: Record<string, number | null>;
+  scores: Record<string, number | null>;
 }
 
 export interface BenchmarkResponse {
@@ -302,8 +300,7 @@ export interface BenchmarkResponse {
   dimensionProfiles: DimensionProfileDto[];
   domainRankings: Array<{
     domain: string;
-    totalComparisons: number;
-    leaderboard: ModelLeaderboardRowDto[];
+    rankings: Array<{ modelName: string; winRate: number; comparisons: number }>;
   }>;
   sameModelTrialVariance: Array<{
     modelName: string;
@@ -312,6 +309,17 @@ export interface BenchmarkResponse {
     ties: number;
     bothBad: number;
   }>;
+}
+
+export interface PositionBiasRowDto {
+  label: string;
+  id: string;
+  leftCount: number;
+  rightCount: number;
+  tieCount: number;
+  bothBadCount: number;
+  total: number;
+  leftBiasPct: number;
 }
 
 export interface AdminAnalyticsResponse {
@@ -325,72 +333,48 @@ export interface AdminAnalyticsResponse {
     medianDurationSec: number;
   };
   agreement: {
-    overlappingPairCount: number;
-    annotators: Array<{ id: string; name: string }>;
+    overlappedPairCount: number;
+    totalCoRatedPairs: number;
+    rawAgreement: number | null;
     fleissKappa: number | null;
-    krippendorffAlphaOverall: number | null;
-    pairwiseMatrix: Array<{
+    krippendorffAlphaNominal: number | null;
+    meanCohensKappa: number | null;
+    annotatorPairs: Array<{
       annotatorAId: string;
       annotatorAName: string;
       annotatorBId: string;
       annotatorBName: string;
       sharedPairs: number;
-      rawAgreementPct: number | null;
-      cohenKappa: number | null;
+      rawAgreement: number;
+      cohensKappa: number | null;
     }>;
+    annotatorMatrix: {
+      annotators: string[];
+      matrix: Array<Array<number | null>>;
+    };
     dimensionAgreement: Array<{
       dimension: string;
+      overlappedPairs: number;
+      rawAgreement: number | null;
       krippendorffAlphaOrdinal: number | null;
-      sharedPairCount: number;
     }>;
   };
   swapConsistency: {
-    overallRatePct: number | null;
-    consistentChecks: number;
-    totalChecks: number;
-    perAnnotator: Array<{
+    checkedPairCount: number;
+    consistentCount: number;
+    consistencyRate: number | null;
+    byAnnotator: Array<{
       annotatorId: string;
       annotatorName: string;
-      consistentChecks: number;
-      totalChecks: number;
-      ratePct: number | null;
+      checkedCount: number;
+      consistentCount: number;
+      consistencyRate: number | null;
     }>;
   };
   positionBias: {
-    global: {
-      total: number;
-      leftCount: number;
-      rightCount: number;
-      tieCount: number;
-      bothBadCount: number;
-      leftRatePct: number | null;
-      rightRatePct: number | null;
-      netLeftBiasPct: number | null;
-    };
-    perAnnotator: Array<{
-      annotatorId: string;
-      annotatorName: string;
-      total: number;
-      leftCount: number;
-      rightCount: number;
-      tieCount: number;
-      bothBadCount: number;
-      leftRatePct: number | null;
-      rightRatePct: number | null;
-      netLeftBiasPct: number | null;
-    }>;
-    perMatch: Array<{
-      matchId: string;
-      matchName: string;
-      total: number;
-      leftCount: number;
-      rightCount: number;
-      tieCount: number;
-      bothBadCount: number;
-      leftRatePct: number | null;
-      rightRatePct: number | null;
-      netLeftBiasPct: number | null;
-    }>;
+    overall: PositionBiasRowDto;
+    byAnnotator: PositionBiasRowDto[];
+    byMatch: PositionBiasRowDto[];
   };
   durationBins: Array<{ label: string; count: number }>;
 }
@@ -412,7 +396,7 @@ export interface MatchPreviewResponse {
 }
 
 export interface IngestManifestResponse {
-  ingested: number;
+  artifactsUpserted: number;
   modelsUpserted: number;
   tasksUpserted: number;
   promptsUpserted: number;

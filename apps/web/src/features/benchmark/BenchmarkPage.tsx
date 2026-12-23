@@ -63,15 +63,15 @@ export function BenchmarkPage() {
     if (!data) return [];
     return data.leaderboard.map((row) => ({
       day: row.modelName,
-      lowK: Math.round(row.eloCiLow),
-      highK: Math.round(row.eloCiHigh),
+      lowK: Math.round(row.ciLow),
+      highK: Math.round(row.ciHigh),
     }));
   }, [data]);
 
   const eloDomain = useMemo<readonly [number, number]>(() => {
     if (!data || data.leaderboard.length === 0) return [800, 1200];
-    const minVal = Math.min(...data.leaderboard.map((r) => r.eloCiLow));
-    const maxVal = Math.max(...data.leaderboard.map((r) => r.eloCiHigh));
+    const minVal = Math.min(...data.leaderboard.map((r) => r.ciLow));
+    const maxVal = Math.max(...data.leaderboard.map((r) => r.ciHigh));
     const floor = Math.max(0, Math.floor((minVal - 40) / 50) * 50);
     const ceil = Math.ceil((maxVal + 40) / 50) * 50;
     return [floor, Math.max(floor + 100, ceil)];
@@ -91,7 +91,7 @@ export function BenchmarkPage() {
     if (!data) return [];
     return data.dimensionProfiles.map((profile) => ({
       product: profile.modelName,
-      values: data.dimensions.map((d) => profile.dimensionMeans[d.key] ?? null),
+      values: data.dimensions.map((d) => profile.scores[d.key] ?? null),
     }));
   }, [data]);
 
@@ -235,13 +235,13 @@ export function BenchmarkPage() {
                           </span>
                         </TableCell>
                         <TableCell numeric quiet>
-                          {Math.round(row.eloCiLow)}–{Math.round(row.eloCiHigh)}
+                          {Math.round(row.ciLow)}–{Math.round(row.ciHigh)}
                         </TableCell>
                         <TableCell numeric>{row.winRate.toFixed(1)}%</TableCell>
                         <TableCell numeric quiet>
                           {row.wins} / {row.losses} / {row.ties} / {row.bothBad}
                         </TableCell>
-                        <TableCell numeric>{row.totalMatches}</TableCell>
+                        <TableCell numeric>{row.totalComparisons}</TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -290,7 +290,7 @@ export function BenchmarkPage() {
                   formatTooltip={(rowModel, colModel, value) => {
                     const rIdx = data.winRateMatrix.models.indexOf(rowModel);
                     const cIdx = data.winRateMatrix.models.indexOf(colModel);
-                    const cell = data.winRateMatrix.cells[rIdx]?.[cIdx];
+                    const cell = data.winRateMatrix.counts[rIdx]?.[cIdx];
                     if (!cell) return `${rowModel} vs ${colModel} — ${value}%`;
                     return `${rowModel} vs ${colModel} — ${value}% (${cell.wins}W-${cell.losses}L-${cell.ties}T)`;
                   }}
@@ -315,13 +315,14 @@ export function BenchmarkPage() {
                           <TableRow key={rowModel}>
                             <TableCell className="font-medium text-ink">{rowModel}</TableCell>
                             {data.winRateMatrix.models.map((colModel, cIdx) => {
-                              const cell = data.winRateMatrix.cells[rIdx]?.[cIdx];
+                              const cell = data.winRateMatrix.counts[rIdx]?.[cIdx];
+                              const pct = data.winRateMatrix.matrix[rIdx]?.[cIdx];
                               return (
                                 <TableCell key={colModel} numeric quiet>
                                   {rIdx === cIdx
                                     ? '—'
                                     : cell && cell.total > 0
-                                      ? `${cell.winRatePct?.toFixed(0) ?? '0'}% (${cell.wins}-${cell.losses}-${cell.ties})`
+                                      ? `${pct !== null && pct !== undefined ? pct.toFixed(0) : '0'}% (${cell.wins}-${cell.losses}-${cell.ties})`
                                       : '·'}
                                 </TableCell>
                               );
@@ -375,7 +376,7 @@ export function BenchmarkPage() {
                             {profile.modelName}
                           </TableCell>
                           {data.dimensions.map((d) => {
-                            const val = profile.dimensionMeans[d.key];
+                            const val = profile.scores[d.key];
                             return (
                               <TableCell key={d.key} numeric quiet>
                                 {val === null || val === undefined
@@ -410,31 +411,29 @@ export function BenchmarkPage() {
               {data.domainRankings.map((group) => (
                 <Card key={group.domain}>
                   <CardTitle>{group.domain}</CardTitle>
-                  <CardSubtitle>{group.totalComparisons} evaluations</CardSubtitle>
+                  <CardSubtitle>{group.rankings.length} models evaluated</CardSubtitle>
                   <CardBody className="mt-3 overflow-x-auto">
                     <Table>
                       <TableHeader>
                         <TableRow>
                           <TableHead numeric>#</TableHead>
                           <TableHead>Model</TableHead>
-                          <TableHead numeric>Elo</TableHead>
                           <TableHead numeric>Win %</TableHead>
                           <TableHead numeric>N</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {group.leaderboard.map((row, idx) => (
+                        {group.rankings.map((row, idx) => (
                           <TableRow key={`${group.domain}-${row.modelName}`} strong={idx === 0}>
                             <TableCell numeric>{idx + 1}</TableCell>
                             <TableCell className="font-medium text-ink">{row.modelName}</TableCell>
                             <TableCell numeric>
                               <span className="font-mono font-bold text-ink">
-                                {Math.round(row.elo)}
+                                {row.winRate.toFixed(1)}%
                               </span>
                             </TableCell>
-                            <TableCell numeric>{row.winRate.toFixed(1)}%</TableCell>
                             <TableCell numeric quiet>
-                              {row.totalMatches}
+                              {row.comparisons}
                             </TableCell>
                           </TableRow>
                         ))}

@@ -24,6 +24,7 @@ import {
   type AdminAnalyticsResponse,
   type ArtifactFiltersResponse,
   type MatchListItemDto,
+  type PositionBiasRowDto,
 } from '../../lib/api';
 
 function fmtMetric(val: number | null, digits = 3): string {
@@ -34,6 +35,13 @@ function fmtMetric(val: number | null, digits = 3): string {
 function fmtPct(val: number | null, signed = false): string {
   if (val === null || !Number.isFinite(val)) return '—';
   return `${signed && val > 0 ? '+' : ''}${val.toFixed(1)}%`;
+}
+
+function sideShare(row: PositionBiasRowDto, side: 'left' | 'right'): string {
+  const decisive = row.leftCount + row.rightCount;
+  if (decisive === 0) return '—';
+  const count = side === 'left' ? row.leftCount : row.rightCount;
+  return `${((count / decisive) * 100).toFixed(1)}%`;
 }
 
 export function AdminAnalyticsTab() {
@@ -65,38 +73,14 @@ export function AdminAnalyticsTab() {
 
   const data = analyticsQuery.data;
 
-  const agreementHeat = useMemo(() => {
-    if (!data) return { names: [] as string[], matrix: [] as (number | null)[][] };
-    const names = data.agreement.annotators.map((a) => a.name);
-    const ids = data.agreement.annotators.map((a) => a.id);
-    const matrix: (number | null)[][] = ids.map(() => ids.map(() => null));
-    for (const pair of data.agreement.pairwiseMatrix) {
-      const r = ids.indexOf(pair.annotatorAId);
-      const c = ids.indexOf(pair.annotatorBId);
-      if (r >= 0 && c >= 0 && pair.rawAgreementPct !== null) {
-        matrix[r]![c] = Math.round(pair.rawAgreementPct);
-        matrix[c]![r] = Math.round(pair.rawAgreementPct);
-      }
-    }
-    return { names, matrix };
-  }, [data]);
-
   const positionBiasSeries = useMemo(() => {
     if (!data) return [];
-    return [
-      {
-        segment: 'Global',
-        netAccounts:
-          data.positionBias.global.netLeftBiasPct !== null
-            ? Math.round(data.positionBias.global.netLeftBiasPct * 10) / 10
-            : null,
-      },
-      ...data.positionBias.perAnnotator.map((a) => ({
-        segment: a.annotatorName,
-        netAccounts:
-          a.netLeftBiasPct !== null ? Math.round(a.netLeftBiasPct * 10) / 10 : null,
-      })),
-    ];
+    const rows = [data.positionBias.overall, ...data.positionBias.byAnnotator];
+    return rows.map((row) => ({
+      segment: row.label,
+      netAccounts:
+        row.leftCount + row.rightCount > 0 ? Math.round(row.leftBiasPct * 10) / 10 : null,
+    }));
   }, [data]);
 
   const durationHistogramData = useMemo(() => {
@@ -180,8 +164,8 @@ export function AdminAnalyticsTab() {
           <StatGroup variant="ruled">
             <Stat
               label="Krippendorff α"
-              value={fmtMetric(data.agreement.krippendorffAlphaOverall)}
-              note={`${data.agreement.overlappingPairCount} overlapping pairs`}
+              value={fmtMetric(data.agreement.krippendorffAlphaNominal)}
+              note={`${data.agreement.overlappedPairCount} overlapping pairs`}
             />
             <Stat
               label="Fleiss κ"
@@ -190,13 +174,13 @@ export function AdminAnalyticsTab() {
             />
             <Stat
               label="Swap Consistency"
-              value={fmtPct(data.swapConsistency.overallRatePct)}
-              note={`${data.swapConsistency.consistentChecks}/${data.swapConsistency.totalChecks} checks`}
+              value={fmtPct(data.swapConsistency.consistencyRate)}
+              note={`${data.swapConsistency.consistentCount}/${data.swapConsistency.checkedPairCount} checks`}
             />
             <Stat
               label="Net Left Bias"
-              value={fmtPct(data.positionBias.global.netLeftBiasPct, true)}
-              note={`L ${fmtPct(data.positionBias.global.leftRatePct)} · R ${fmtPct(data.positionBias.global.rightRatePct)}`}
+              value={fmtPct(data.positionBias.overall.leftBiasPct, true)}
+              note={`L ${sideShare(data.positionBias.overall, 'left')} · R ${sideShare(data.positionBias.overall, 'right')}`}
             />
             <Stat
               label="Review Approval"
@@ -220,17 +204,17 @@ export function AdminAnalyticsTab() {
               <CardBody className="mt-2">
                 <TickGauge
                   data={
-                    data.swapConsistency.overallRatePct !== null
+                    data.swapConsistency.consistencyRate !== null
                       ? {
-                          percent: Math.round(data.swapConsistency.overallRatePct),
-                          goalLabel: `${data.swapConsistency.consistentChecks} OF ${data.swapConsistency.totalChecks} SWAP CHECKS CONSISTENT`,
+                          percent: Math.round(data.swapConsistency.consistencyRate),
+                          goalLabel: `${data.swapConsistency.consistentCount} OF ${data.swapConsistency.checkedPairCount} SWAP CHECKS CONSISTENT`,
                         }
                       : null
                   }
                   aria-label="Intra-annotator swap consistency rate"
                 />
 
-                {data.swapConsistency.perAnnotator.length > 0 && (
+                {data.swapConsistency.byAnnotator.length > 0 && (
                   <div className="mt-4 border-t border-grid pt-4">
                     <Table>
                       <TableHeader>
@@ -241,17 +225,17 @@ export function AdminAnalyticsTab() {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {data.swapConsistency.perAnnotator.map((r) => (
+                        {data.swapConsistency.byAnnotator.map((r) => (
                           <TableRow key={r.annotatorId}>
                             <TableCell className="font-medium text-ink">
                               {r.annotatorName}
                             </TableCell>
                             <TableCell numeric>
-                              {r.consistentChecks}/{r.totalChecks}
+                              {r.consistentCount}/{r.checkedCount}
                             </TableCell>
                             <TableCell numeric>
                               <span className="font-mono font-bold text-ink">
-                                {fmtPct(r.ratePct)}
+                                {fmtPct(r.consistencyRate)}
                               </span>
                             </TableCell>
                           </TableRow>
@@ -284,7 +268,7 @@ export function AdminAnalyticsTab() {
                   />
                 )}
 
-                {data.positionBias.perAnnotator.length > 0 && (
+                {data.positionBias.byAnnotator.length > 0 && (
                   <div className="mt-4 overflow-x-auto border-t border-grid pt-4">
                     <Table>
                       <TableHeader>
@@ -297,17 +281,15 @@ export function AdminAnalyticsTab() {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {data.positionBias.perAnnotator.map((r) => (
-                          <TableRow key={r.annotatorId}>
-                            <TableCell className="font-medium text-ink">
-                              {r.annotatorName}
-                            </TableCell>
+                        {data.positionBias.byAnnotator.map((r) => (
+                          <TableRow key={r.id}>
+                            <TableCell className="font-medium text-ink">{r.label}</TableCell>
                             <TableCell numeric>{r.total}</TableCell>
-                            <TableCell numeric>{fmtPct(r.leftRatePct)}</TableCell>
-                            <TableCell numeric>{fmtPct(r.rightRatePct)}</TableCell>
+                            <TableCell numeric>{sideShare(r, 'left')}</TableCell>
+                            <TableCell numeric>{sideShare(r, 'right')}</TableCell>
                             <TableCell numeric>
                               <span className="font-mono font-bold text-ink">
-                                {fmtPct(r.netLeftBiasPct, true)}
+                                {fmtPct(r.leftBiasPct, true)}
                               </span>
                             </TableCell>
                           </TableRow>
@@ -330,11 +312,11 @@ export function AdminAnalyticsTab() {
                 Computed over canonical A/B outcomes for overlapping pairs evaluated by multiple annotators.
               </CardSubtitle>
               <CardBody className="mt-2">
-                {agreementHeat.names.length >= 2 &&
-                data.agreement.pairwiseMatrix.some((p) => p.sharedPairs > 0) ? (
+                {data.agreement.annotatorMatrix.annotators.length >= 2 &&
+                data.agreement.annotatorPairs.some((p) => p.sharedPairs > 0) ? (
                   <MatrixHeat
-                    features={agreementHeat.names}
-                    data={agreementHeat.matrix}
+                    features={data.agreement.annotatorMatrix.annotators}
+                    data={data.agreement.annotatorMatrix.matrix}
                     bandThresholds={[49, 64, 74, 84]}
                     bandLabels={['1–49%', '50–64%', '65–74%', '75–84%', '85%+']}
                     legendNote="RAW AGREEMENT % ON SHARED CANONICAL PAIRS · SEE TABLE FOR COHEN'S κ"
@@ -348,7 +330,7 @@ export function AdminAnalyticsTab() {
                   />
                 )}
 
-                {data.agreement.pairwiseMatrix.length > 0 && (
+                {data.agreement.annotatorPairs.length > 0 && (
                   <div className="mt-4 overflow-x-auto border-t border-grid pt-4">
                     <Table>
                       <TableHeader>
@@ -360,16 +342,16 @@ export function AdminAnalyticsTab() {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {data.agreement.pairwiseMatrix.map((r) => (
+                        {data.agreement.annotatorPairs.map((r) => (
                           <TableRow key={`${r.annotatorAId}:${r.annotatorBId}`}>
                             <TableCell className="font-medium text-ink">
                               {r.annotatorAName} × {r.annotatorBName}
                             </TableCell>
                             <TableCell numeric>{r.sharedPairs}</TableCell>
-                            <TableCell numeric>{fmtPct(r.rawAgreementPct)}</TableCell>
+                            <TableCell numeric>{fmtPct(r.rawAgreement)}</TableCell>
                             <TableCell numeric>
                               <span className="font-mono font-bold text-ink">
-                                {fmtMetric(r.cohenKappa)}
+                                {fmtMetric(r.cohensKappa)}
                               </span>
                             </TableCell>
                           </TableRow>
@@ -398,7 +380,7 @@ export function AdminAnalyticsTab() {
                             <TableCell className="font-medium capitalize text-ink">
                               {r.dimension.replaceAll('_', ' ')}
                             </TableCell>
-                            <TableCell numeric>{r.sharedPairCount}</TableCell>
+                            <TableCell numeric>{r.overlappedPairs}</TableCell>
                             <TableCell numeric>
                               <span className="font-mono font-bold text-ink">
                                 {fmtMetric(r.krippendorffAlphaOrdinal)}

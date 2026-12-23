@@ -7,7 +7,7 @@ This file is the single source of truth for understanding `dring` (Design Arena)
 `dring` is a pnpm TypeScript monorepo with three workspaces:
 
 - `packages/shared` (`@dring/shared`): Canonical Zod schemas, TypeScript domain types, rubric definitions, and API request/response contracts shared across backend and frontend.
-- `apps/api` (`@dring/api`): Fastify + TypeScript REST API, Drizzle ORM over PostgreSQL, AWS SDK v3 S3/MinIO presigning & verification, match/ticket splitter, statistical benchmark & agreement analytics, and ingestion/seeding CLIs.
+- `apps/api` (`@dring/api`): Fastify + TypeScript REST API, Drizzle ORM over PostgreSQL, AWS SDK v3 S3-compatible presigning & verification (RustFS locally, AWS S3 / R2 in production), match/ticket splitter, statistical benchmark & agreement analytics, and ingestion/seeding CLIs.
 - `apps/web` (`@dring/web`): Vite + React 19 + TypeScript + Tailwind CSS SPA styled strictly with the `nodex` `Mono Editorial` design language.
 
 ### Key Design Decisions & Trade-offs
@@ -54,9 +54,11 @@ This file is the single source of truth for understanding `dring` (Design Arena)
 
 ## 4. Known Gotchas & Non-Obvious Behaviors
 
-- **Docker S3 Dual Endpoints (`S3_ENDPOINT` vs `S3_PUBLIC_ENDPOINT`)**: Inside Docker, the API communicates with MinIO at `http://minio:9000`, whereas the browser loads presigned slide image URLs from `http://localhost:9000`. `apps/api/src/services/s3.ts` maintains separate S3 clients for internal operations (`HeadObject`/`PutObject`) and browser presigned GET URL generation so AWS Signature V4 host headers match the browser's URL.
+- **Docker S3 Dual Endpoints (`S3_ENDPOINT` vs `S3_PUBLIC_ENDPOINT`)**: Inside Docker, the API communicates with RustFS S3 at `http://s3:9000`, whereas the browser loads presigned slide image URLs from `http://localhost:9000`. `apps/api/src/services/s3.ts` maintains separate S3 clients for internal operations (`HeadObject`/`PutObject`) and browser presigned GET URL generation so AWS Signature V4 host headers match the browser's URL. `s3.ensureBucket()` runs automatically on API startup and in the seed/test harnesses (no separate `mc` init sidecar required).
+- **Tailwind CSS v3 + `nodex` `@layer components` Bridge**: `nodex` primitive stylesheets wrap rules in native CSS `@layer components`, which Tailwind v3 rejects when `@tailwind components` is not declared inside the same stylesheet. `apps/web/postcss.config.js` registers a lightweight `scopeNodexLayers()` PostCSS plugin that rewrites `@layer components` inside `src/components/nodex/**/*.css` to `@layer nx-components` before Tailwind runs, paired with `@layer base, nx-components, components, utilities;` in `apps/web/src/index.css`.
 - **Canonical Choice Mapping (`AB` vs `BA`)**: When `display_order === 'BA'`, `raw_overall_choice = 'left'` maps to `canonical_overall_choice = 'B'`, `'right'` maps to `'A'`, and relative dimension scores in `[-2, +2]` negate (`canonical = -raw`) because `-2` means "Left much better" (`A` in `AB`, `B` in `BA`).
 - **Conflict-of-Interest Constraints**: The API forbids assigning an annotator two tickets from the same match that share non-consistency-check `match_pair_id`s, and forbids a reviewer from reviewing a ticket they annotated.
+- **Password Hashing (`scrypt`)**: `apps/api/src/services/password.ts` uses Node's built-in `node:crypto` `scrypt` + `timingSafeEqual` (avoiding native `argon2` C++ build incompatibilities on Alpine musl containers).
 - **Shared Package Build**: When running outside Vite, rebuild `@dring/shared` (`pnpm --filter @dring/shared build`) after modifying shared schemas so `apps/api` picks up updated compiled types and exports.
 
 ## 5. Planned Improvements (Phase 2+)

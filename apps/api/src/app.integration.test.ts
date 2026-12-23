@@ -562,4 +562,133 @@ describe.skipIf(!SHOULD_RUN)('dring end-to-end API integration (Postgres + RustF
     });
     expect(tokenReviewForbidden.statusCode).toBe(403);
   });
+
+  it('presigns S3 PUT uploads via ADMIN_API_TOKEN, accepts direct PUT to RustFS, and skips existing objects', async () => {
+    // Use S3_ENDPOINT as S3_PUBLIC_ENDPOINT so the test container can PUT directly to RustFS
+    const uploadCtx = await buildApp({
+      config: loadConfig({
+        ...process.env,
+        ADMIN_API_TOKEN: testAdminApiToken,
+        S3_PUBLIC_ENDPOINT: process.env.S3_ENDPOINT,
+      }),
+      logger: false,
+    });
+    await uploadCtx.s3.ensureBucket();
+    await uploadCtx.app.ready();
+
+    try {
+      const slideKey = `integration-presign/${uniqueSuffix}/page_0001.svg`;
+
+      // Non-admin must be rejected
+      const forbiddenRes = await uploadCtx.app.inject({
+        method: 'POST',
+        url: '/api/admin/uploads/presign',
+        headers: { cookie: annotator1Cookie },
+        payload: { objects: [{ key: slideKey, contentType: 'image/svg+xml' }] },
+      });
+      expect(forbiddenRes.statusCode).toBe(403);
+
+      // Path traversal must be rejected with 400
+      const invalidKeyRes = await uploadCtx.app.inject({
+        method: 'POST',
+        url: '/api/admin/uploads/presign',
+        headers: { 'x-api-key': testAdminApiToken },
+        payload: { objects: [{ key: '../etc/passwd', contentType: 'text/plain' }] },
+      });
+      expect(invalidKeyRes.statusCode).toBe(400);
+
+      // 1. Presign upload for new object
+      const presign1 = await uploadCtx.app.inject({
+        method: 'POST',
+        url: '/api/admin/uploads/presign',
+        headers: { 'x-api-key': testAdminApiToken },
+        payload: { objects: [{ key: slideKey, contentType: 'image/svg+xml' }] },
+      });
+      expect(presign1.statusCode).toBe(200);
+      const firstUpload = presign1.json().uploads[0] as {
+        key: string;
+        exists: boolean;
+        uploadUrl: string | null;
+        method: string;
+        contentType: string;
+      };
+      expect(firstUpload.key).toBe(slideKey);
+      expect(firstUpload.exists).toBe(false);
+      expect(firstUpload.method).toBe('PUT');
+      expect(firstUpload.uploadUrl).toBeTruthy();
+
+      // 2. PUT payload directly to RustFS via presigned URL
+      const svgPayload = '<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540"></svg>';
+      const putRes = await fetch(firstUpload.uploadUrl!, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'image/svg+xml' },
+        body: svgPayload,
+      });
+      expect(putRes.ok).toBe(true);
+
+      // 3. Re-presigning with skipIfExists=true reports exists=true and omits uploadUrl
+      const presign2 = await uploadCtx.app.inject({
+        method: 'POST',
+        url: '/api/admin/uploads/presign',
+        headers: { 'x-api-key': testAdminApiToken },
+        payload: { objects: [{ key: slideKey, contentType: 'image/svg+xml' }] },
+      });
+      expect(presign2.statusCode).toBe(200);
+      expect(presign2.json().uploads[0]).toMatchObject({
+        key: slideKey,
+        exists: true,
+        uploadUrl: null,
+      });
+
+      // 4. Ingest referencing that uploaded key passes live S3 verification
+      const artifactUuid = randomUUID();
+      const ingestRes = await uploadCtx.app.inject({
+        method: 'POST',
+        url: '/api/admin/ingest?verifyS3=true',
+        headers: { 'x-api-key': testAdminApiToken },
+        payload: {
+          models: [{ name: `Presign-Model-${uniqueSuffix}`, provider: 'test', version: '1.0' }],
+          tasks: [
+            {
+              externalKey: `presign-task-${uniqueSuffix}`,
+              category: 'slides',
+              domain: 'product',
+              title: 'Presigned Upload Verification',
+            },
+          ],
+          prompts: [
+            {
+              taskExternalKey: `presign-task-${uniqueSuffix}`,
+              version: 1,
+              promptText: 'Verify presigned PUT upload + ingest flow.',
+            },
+          ],
+          artifacts: [
+            {
+              uuid: artifactUuid,
+              category: 'slides',
+              domain: 'product',
+              taskExternalKey: `presign-task-${uniqueSuffix}`,
+              promptVersion: 1,
+              modelName: `Presign-Model-${uniqueSuffix}`,
+              trial: 1,
+              sourceS3Key: null,
+              sourceMimeType: null,
+              previewManifest: {
+                kind: 'slides',
+                slideCount: 1,
+                aspectRatio: '16:9',
+                slides: [{ index: 0, imageS3Key: slideKey, width: 960, height: 540 }],
+              },
+              status: 'ready',
+            },
+          ],
+        },
+      });
+      expect(ingestRes.statusCode).toBe(201);
+      expect(ingestRes.json().artifactsUpserted).toBe(1);
+    } finally {
+      await uploadCtx.app.close();
+    }
+  });
 });

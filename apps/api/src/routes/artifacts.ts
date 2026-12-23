@@ -1,4 +1,7 @@
-import type { ArtifactPreviewManifest } from '@dring/shared';
+import {
+  PresignUploadsRequestSchema,
+  type ArtifactPreviewManifest,
+} from '@dring/shared';
 import { and, asc, count, desc, eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -6,7 +9,7 @@ import type { DbClient } from '../db/index.js';
 import { artifacts, models, prompts, rubricTemplates, tasks } from '../db/schema.js';
 import { requireAnyRole } from '../plugins/auth.js';
 import { ingestManifest } from '../services/ingest.js';
-import type { S3Service } from '../services/s3.js';
+import { sanitizeS3Key, type S3Service } from '../services/s3.js';
 
 export interface SignedPreviewSlide {
   index: number;
@@ -82,6 +85,68 @@ export function registerArtifactRoutes(
   db: DbClient,
   s3: S3Service,
 ): void {
+  app.post('/api/admin/uploads/presign', async (request, reply) => {
+    const caller = requireAnyRole(request, reply, ['admin']);
+    if (!caller) return;
+
+    const parsed = PresignUploadsRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({
+        error: 'Invalid presign upload request',
+        details: parsed.error.flatten(),
+      });
+    }
+
+    // Validate and normalize all keys before touching S3
+    const normalizedItems: Array<{ key: string; contentType: string }> = [];
+    for (const item of parsed.data.objects) {
+      try {
+        normalizedItems.push({
+          key: sanitizeS3Key(item.key),
+          contentType: item.contentType,
+        });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Invalid S3 object key';
+        return reply.code(400).send({ error: message });
+      }
+    }
+
+    const skipIfExists = parsed.data.skipIfExists;
+    const results: Array<{
+      key: string;
+      exists: boolean;
+      uploadUrl: string | null;
+      method: 'PUT';
+      contentType: string;
+    }> = new Array(normalizedItems.length);
+
+    const maxConcurrency = 16;
+    let cursor = 0;
+    const workers = Array.from({ length: Math.min(maxConcurrency, normalizedItems.length) }, async () => {
+      while (cursor < normalizedItems.length) {
+        const idx = cursor++;
+        const item = normalizedItems[idx]!;
+        const exists = skipIfExists ? await s3.objectExists(item.key) : false;
+        const uploadUrl = exists
+          ? null
+          : await s3.getPresignedPutUrl({
+              key: item.key,
+              contentType: item.contentType,
+            });
+        results[idx] = {
+          key: item.key,
+          exists,
+          uploadUrl,
+          method: 'PUT',
+          contentType: item.contentType,
+        };
+      }
+    });
+    await Promise.all(workers);
+
+    return reply.send({ uploads: results });
+  });
+
   app.post('/api/admin/ingest', async (request, reply) => {
     const caller = requireAnyRole(request, reply, ['admin']);
     if (!caller) return;

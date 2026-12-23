@@ -101,3 +101,15 @@ export const AnalyticsFilterQuerySchema = z.object({
   to: z.string().datetime().optional(),
 });
 export type AnalyticsFilterQuery = z.infer<typeof AnalyticsFilterQuerySchema>;
+
+export const PresignUploadItemSchema = z.object({
+  key: z.string().min(1).max(512),
+  contentType: z.string().min(1).max(160).default('application/octet-stream'),
+});
+export type PresignUploadItem = z.infer<typeof PresignUploadItemSchema>;
+
+export const PresignUploadsRequestSchema = z.object({
+  objects: z.array(PresignUploadItemSchema).min(1).max(200),
+  skipIfExists: z.boolean().default(true),
+});
+export type PresignUploadsRequest = z.infer<typeof PresignUploadsRequestSchema>;

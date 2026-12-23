@@ -47,6 +47,7 @@ export interface LarkSelectionOptions {
   packages?: string[];
   perCategory?: number;
   limitPackages?: number;
+  limitRollouts?: number;
   includeUnmatched?: boolean;
 }
 
@@ -56,6 +57,12 @@ export interface LarkImportOptions extends LarkSelectionOptions {
   concurrency?: number;
   dryRun?: boolean;
   onProgress?: (msg: string) => void;
+}
+
+export interface LarkRemoteApiOptions {
+  apiUrl: string;
+  apiToken: string;
+  fetchImpl?: typeof fetch;
 }
 
 export interface LarkImportSummary {
@@ -220,7 +227,11 @@ export function selectLarkRollouts(
     }
   }
 
-  return chosenPackages.flatMap((p) => p.rollouts);
+  const selected = chosenPackages.flatMap((p) => p.rollouts);
+  if (options.limitRollouts !== undefined) {
+    return selected.slice(0, options.limitRollouts);
+  }
+  return selected;
 }
 
 export function buildLarkS3Key(
@@ -575,12 +586,31 @@ export async function streamTarGzFiles(
   }
 }
 
-export async function importLarkTarball(
-  db: DbClient,
-  s3: S3Service,
+interface LarkImportTarget {
+  prepare(
+    wantedObjects: Array<{ s3Key: string; mimeType: string }>,
+  ): Promise<void>;
+  uploadImage(params: {
+    s3Key: string;
+    data: Buffer;
+    mimeType: string;
+  }): Promise<'uploaded' | 'skipped'>;
+  ingest(manifest: IngestionManifest): Promise<IngestResult>;
+}
+
+interface ScannedTarballSelection {
+  archiveMtimeIso: string;
+  rootPrefix: string;
+  allRecords: LarkRolloutRecord[];
+  selected: LarkRolloutRecord[];
+  packageIds: Set<string>;
+  categoryCounts: Record<string, number>;
+  modelLabel: string;
+}
+
+async function scanLarkTarballMetadata(
   options: LarkImportOptions,
-): Promise<LarkImportSummary> {
-  const log = options.onProgress ?? (() => {});
+): Promise<ScannedTarballSelection> {
   const fileStat = await stat(options.tarGzPath);
   const archiveMtimeIso = fileStat.mtime.toISOString();
 
@@ -618,8 +648,53 @@ export async function importLarkTarball(
     categoryCounts[c] = (categoryCounts[c] ?? 0) + 1;
   }
 
-  const modelLabel =
-    selected[0] ? deriveLarkModelLabel(selected[0], options.modelLabelOverride) : 'unknown';
+  const modelLabel = selected[0]
+    ? deriveLarkModelLabel(selected[0], options.modelLabelOverride)
+    : 'unknown';
+
+  return {
+    archiveMtimeIso,
+    rootPrefix,
+    allRecords,
+    selected,
+    packageIds,
+    categoryCounts,
+    modelLabel,
+  };
+}
+
+export async function inspectLarkTarball(
+  options: LarkImportOptions,
+): Promise<LarkImportSummary> {
+  const log = options.onProgress ?? (() => {});
+  const scanned = await scanLarkTarballMetadata(options);
+  log(
+    `Scanned ${scanned.allRecords.length} rollouts -> selected ${scanned.selected.length} rollouts across ${scanned.packageIds.size} packages (${Object.entries(scanned.categoryCounts)
+      .map(([k, v]) => `${k}:${v}`)
+      .join(', ')})`,
+  );
+  return {
+    archivePath: options.tarGzPath,
+    archiveTotalRecords: scanned.allRecords.length,
+    selectedPackages: scanned.packageIds.size,
+    selectedRollouts: scanned.selected.length,
+    categoryCounts: scanned.categoryCounts,
+    modelLabel: scanned.modelLabel,
+    uploadedImages: 0,
+    skippedExistingImages: 0,
+    dryRun: true,
+    ingestResult: null,
+  };
+}
+
+async function runLarkTarballImport(
+  target: LarkImportTarget,
+  options: LarkImportOptions,
+): Promise<LarkImportSummary> {
+  const log = options.onProgress ?? (() => {});
+  const scanned = await scanLarkTarballMetadata(options);
+  const { archiveMtimeIso, rootPrefix, allRecords, selected, packageIds, categoryCounts, modelLabel } =
+    scanned;
 
   log(
     `Scanned ${allRecords.length} rollouts -> selected ${selected.length} rollouts across ${packageIds.size} packages (${Object.entries(categoryCounts)
@@ -642,8 +717,6 @@ export async function importLarkTarball(
     };
   }
 
-  await s3.ensureBucket();
-
   // Map archive path -> upload target info
   const wantedImages = new Map<
     string,
@@ -662,6 +735,13 @@ export async function importLarkTarball(
     });
   }
 
+  await target.prepare(
+    [...wantedImages.values()].map((item) => ({
+      s3Key: item.s3Key,
+      mimeType: item.mimeType,
+    })),
+  );
+
   const dimsByKey = new Map<string, { width: number; height: number }>();
   let uploadedImages = 0;
   let skippedExistingImages = 0;
@@ -669,38 +749,37 @@ export async function importLarkTarball(
   const maxConcurrency = Math.max(1, options.concurrency ?? 8);
   const inFlight = new Set<Promise<void>>();
 
-  // Pass 2: Stream only wanted JPEGs, verify SHA-256, upload to S3 with bounded concurrency
+  // Pass 2: Stream only wanted JPEGs, verify SHA-256, upload with bounded concurrency
   await streamTarGzFiles(
     options.tarGzPath,
     (entryPath) => wantedImages.has(entryPath),
     async (entryPath, data) => {
-      const target = wantedImages.get(entryPath);
-      if (!target) return 'continue';
+      const item = wantedImages.get(entryPath);
+      if (!item) return 'continue';
 
-      if (target.expectedSha256) {
+      if (item.expectedSha256) {
         const actualSha256 = createHash('sha256').update(data).digest('hex');
-        if (actualSha256 !== target.expectedSha256) {
+        if (actualSha256 !== item.expectedSha256) {
           throw new Error(
-            `SHA-256 mismatch for ${entryPath}: expected ${target.expectedSha256}, got ${actualSha256}`,
+            `SHA-256 mismatch for ${entryPath}: expected ${item.expectedSha256}, got ${actualSha256}`,
           );
         }
       }
 
       const dims = parseJpegDimensions(data);
       if (dims) {
-        dimsByKey.set(target.s3Key, dims);
+        dimsByKey.set(item.s3Key, dims);
       }
 
       const task = (async () => {
-        const exists = await s3.objectExists(target.s3Key);
-        if (exists) {
+        const outcome = await target.uploadImage({
+          s3Key: item.s3Key,
+          data,
+          mimeType: item.mimeType,
+        });
+        if (outcome === 'skipped') {
           skippedExistingImages += 1;
         } else {
-          await s3.putObject({
-            key: target.s3Key,
-            body: data,
-            contentType: target.mimeType,
-          });
           uploadedImages += 1;
         }
       })();
@@ -733,7 +812,7 @@ export async function importLarkTarball(
     fallbackTimestampIso: archiveMtimeIso,
   });
 
-  const ingestResult = await ingestManifest(db, s3, manifest, { verifyS3Objects: false });
+  const ingestResult = await target.ingest(manifest);
   log(
     `Ingested ${ingestResult.artifactsUpserted} artifacts (${ingestResult.tasksUpserted} tasks, ${ingestResult.promptsUpserted} prompts, ${ingestResult.modelsUpserted} models).`,
   );
@@ -750,4 +829,124 @@ export async function importLarkTarball(
     dryRun: false,
     ingestResult,
   };
+}
+
+export async function importLarkTarball(
+  db: DbClient,
+  s3: S3Service,
+  options: LarkImportOptions,
+): Promise<LarkImportSummary> {
+  return runLarkTarballImport(
+    {
+      async prepare() {
+        await s3.ensureBucket();
+      },
+      async uploadImage({ s3Key, data, mimeType }) {
+        const exists = await s3.objectExists(s3Key);
+        if (exists) return 'skipped';
+        await s3.putObject({ key: s3Key, body: data, contentType: mimeType });
+        return 'uploaded';
+      },
+      async ingest(manifest) {
+        return ingestManifest(db, s3, manifest, { verifyS3Objects: false });
+      },
+    },
+    options,
+  );
+}
+
+interface PresignResponsePayload {
+  uploads: Array<{
+    key: string;
+    exists: boolean;
+    uploadUrl: string | null;
+    method: 'PUT';
+    contentType: string;
+  }>;
+}
+
+export async function importLarkTarballRemote(
+  api: LarkRemoteApiOptions,
+  options: LarkImportOptions,
+): Promise<LarkImportSummary> {
+  const baseUrl = api.apiUrl.trim().replace(/\/+$/, '');
+  const fetchFn = api.fetchImpl ?? fetch;
+  const presignedByKey = new Map<string, { exists: boolean; uploadUrl: string | null }>();
+
+  return runLarkTarballImport(
+    {
+      async prepare(wantedObjects) {
+        const batchSize = 100;
+        for (let i = 0; i < wantedObjects.length; i += batchSize) {
+          const chunk = wantedObjects.slice(i, i + batchSize);
+          const res = await fetchFn(`${baseUrl}/api/admin/uploads/presign`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-API-Key': api.apiToken,
+            },
+            body: JSON.stringify({
+              skipIfExists: true,
+              objects: chunk.map((o) => ({ key: o.s3Key, contentType: o.mimeType })),
+            }),
+          });
+          if (!res.ok) {
+            const detail = await res.text().catch(() => '');
+            throw new Error(
+              `Presign request failed (${res.status}): ${detail || res.statusText}`,
+            );
+          }
+          const payload = (await res.json()) as PresignResponsePayload;
+          for (const entry of payload.uploads) {
+            presignedByKey.set(entry.key, {
+              exists: entry.exists,
+              uploadUrl: entry.uploadUrl,
+            });
+          }
+        }
+      },
+      async uploadImage({ s3Key, data, mimeType }) {
+        const entry = presignedByKey.get(s3Key);
+        if (!entry) {
+          throw new Error(`Missing presigned upload target for S3 key: ${s3Key}`);
+        }
+        if (entry.exists) {
+          return 'skipped';
+        }
+        if (!entry.uploadUrl) {
+          throw new Error(`Missing uploadUrl for S3 key: ${s3Key}`);
+        }
+        const putRes = await fetchFn(entry.uploadUrl, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': mimeType,
+          },
+          body: new Uint8Array(data),
+        });
+        if (!putRes.ok) {
+          const detail = await putRes.text().catch(() => '');
+          throw new Error(
+            `S3 PUT upload failed for ${s3Key} (${putRes.status}): ${detail || putRes.statusText}`,
+          );
+        }
+        return 'uploaded';
+      },
+      async ingest(manifest) {
+        const res = await fetchFn(`${baseUrl}/api/admin/ingest?verifyS3=true`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-API-Key': api.apiToken,
+          },
+          body: JSON.stringify(manifest),
+        });
+        if (!res.ok) {
+          const detail = await res.text().catch(() => '');
+          throw new Error(`Manifest ingest failed (${res.status}): ${detail || res.statusText}`);
+        }
+        return (await res.json()) as IngestResult;
+      },
+    },
+    options,
+  );
 }

@@ -1,3 +1,8 @@
+import { createHash } from 'node:crypto';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import zlib from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import {
   buildLarkIngestionManifest,
@@ -5,11 +10,53 @@ import {
   deriveLarkArtifactUuid,
   deriveLarkModelLabel,
   deriveShortTaskTitle,
+  importLarkTarballRemote,
+  inspectLarkTarball,
   parseJpegDimensions,
   parsePackageRefVersion,
   selectLarkRollouts,
   type LarkRolloutRecord,
 } from './lark-tarball.js';
+
+function createUstarEntry(filePath: string, content: Buffer): Buffer {
+  const header = Buffer.alloc(512, 0);
+  const nameBuf = Buffer.from(filePath, 'utf8');
+  nameBuf.copy(header, 0, 0, Math.min(nameBuf.length, 100));
+  header.write('0000644\0', 100, 8, 'ascii');
+  header.write('0000000\0', 108, 8, 'ascii');
+  header.write('0000000\0', 116, 8, 'ascii');
+  header.write(`${content.length.toString(8).padStart(11, '0')}\0`, 124, 12, 'ascii');
+  header.write('00000000000\0', 136, 12, 'ascii');
+  header.fill(0x20, 148, 156); // checksum placeholder
+  header[156] = 0x30; // regular file '0'
+  header.write('ustar\0', 257, 6, 'ascii');
+  header.write('00', 263, 2, 'ascii');
+
+  let checksum = 0;
+  for (let i = 0; i < 512; i += 1) {
+    checksum += header[i]!;
+  }
+  header.write(`${checksum.toString(8).padStart(6, '0')}\0 `, 148, 8, 'ascii');
+
+  const padLen = (512 - (content.length % 512)) % 512;
+  return Buffer.concat([header, content, Buffer.alloc(padLen, 0)]);
+}
+
+async function writeSyntheticLarkTarGz(records: LarkRolloutRecord[], jpegBytes: Buffer): Promise<string> {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dring-lark-test-'));
+  const tarPath = path.join(tmpDir, 'sample.tar.gz');
+  const metadataBuf = Buffer.from(records.map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf8');
+  const chunks: Buffer[] = [createUstarEntry('metadata.jsonl', metadataBuf)];
+  for (const r of records) {
+    for (const s of r.screenshots) {
+      chunks.push(createUstarEntry(s, jpegBytes));
+    }
+  }
+  chunks.push(Buffer.alloc(1024, 0)); // EOF markers
+  const gz = zlib.gzipSync(Buffer.concat(chunks));
+  await fs.writeFile(tarPath, gz);
+  return tarPath;
+}
 
 function makeRecord(overrides: Partial<LarkRolloutRecord> = {}): LarkRolloutRecord {
   return {
@@ -116,6 +163,9 @@ describe('lark-tarball helpers', () => {
 
     const withUnmatched = selectLarkRollouts(records, { perCategory: 1, includeUnmatched: true });
     expect(withUnmatched.map((r) => r.archive_entry_id)).toEqual(['e1', 'e2', 'e4', 'e5']);
+
+    const limitedRollouts = selectLarkRollouts(records, { perCategory: 1, limitRollouts: 2 });
+    expect(limitedRollouts.map((r) => r.archive_entry_id)).toEqual(['e1', 'e2']);
   });
 
   it('builds a valid screenshot-only IngestionManifest preserving dataset and lineage', () => {
@@ -142,6 +192,109 @@ describe('lark-tarball helpers', () => {
     expect(manifest.artifacts[0]?.previewManifest.kind).toBe('slides');
     if (manifest.artifacts[0]?.previewManifest.kind === 'slides') {
       expect(manifest.artifacts[0].previewManifest.slides[0]?.sha256).toBe('abc123');
+    }
+  });
+
+  it('imports via remote API presigned PUT + ingest and skips already-existing keys', async () => {
+    const fakeJpeg = Buffer.from([
+      0xff, 0xd8, // SOI
+      0xff, 0xc0, 0x00, 0x0b, 0x08, 0x02, 0x1c, 0x03, 0xc0, 0x03, 0x01, 0x11, 0x00,
+    ]);
+    const fakeSha256 = createHash('sha256').update(fakeJpeg).digest('hex');
+    const r1 = makeRecord({
+      archive_entry_id: 'entry-1',
+      repeat: 1,
+      screenshots: ['rollouts/r1/page_0001.jpg'],
+      sha256: { 'rollouts/r1/page_0001.jpg': fakeSha256 },
+    });
+    const r2 = makeRecord({
+      archive_entry_id: 'entry-2',
+      repeat: 2,
+      screenshots: ['rollouts/r2/page_0001.jpg'],
+      sha256: { 'rollouts/r2/page_0001.jpg': fakeSha256 },
+    });
+    const tarPath = await writeSyntheticLarkTarGz([r1, r2], fakeJpeg);
+
+    try {
+      const dryRun = await inspectLarkTarball({ tarGzPath: tarPath, limitRollouts: 2 });
+      expect(dryRun.selectedRollouts).toBe(2);
+      expect(dryRun.uploadedImages).toBe(0);
+      expect(dryRun.dryRun).toBe(true);
+
+      const uploadedKeys: string[] = [];
+      let ingestPayload: unknown = null;
+      const existingKey = buildLarkS3Key(r1, 0, r1.screenshots[0]!);
+
+      const mockFetch: typeof fetch = async (input, init) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        const headers = new Headers(init?.headers);
+
+        if (url === 'https://dring-api.example.com/api/admin/uploads/presign') {
+          expect(headers.get('x-api-key')).toBe('super-secret-token-1234');
+          const body = JSON.parse(String(init?.body)) as {
+            objects: Array<{ key: string; contentType: string }>;
+          };
+          return new Response(
+            JSON.stringify({
+              uploads: body.objects.map((o) =>
+                o.key === existingKey
+                  ? { key: o.key, exists: true, uploadUrl: null, method: 'PUT', contentType: o.contentType }
+                  : {
+                      key: o.key,
+                      exists: false,
+                      uploadUrl: `https://s3.example.com/bucket/${o.key}?sig=ok`,
+                      method: 'PUT',
+                      contentType: o.contentType,
+                    },
+              ),
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+
+        if (url.startsWith('https://s3.example.com/bucket/')) {
+          expect(init?.method).toBe('PUT');
+          expect(headers.get('content-type')).toBe('image/jpeg');
+          const key = url.slice('https://s3.example.com/bucket/'.length).split('?')[0]!;
+          uploadedKeys.push(key);
+          return new Response('', { status: 200 });
+        }
+
+        if (url === 'https://dring-api.example.com/api/admin/ingest?verifyS3=true') {
+          expect(headers.get('x-api-key')).toBe('super-secret-token-1234');
+          ingestPayload = JSON.parse(String(init?.body));
+          return new Response(
+            JSON.stringify({
+              modelsUpserted: 1,
+              tasksUpserted: 1,
+              promptsUpserted: 1,
+              artifactsUpserted: 2,
+            }),
+            { status: 201, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+
+        throw new Error(`Unexpected fetch URL: ${url}`);
+      };
+
+      const result = await importLarkTarballRemote(
+        {
+          apiUrl: 'https://dring-api.example.com/',
+          apiToken: 'super-secret-token-1234',
+          fetchImpl: mockFetch,
+        },
+        { tarGzPath: tarPath, limitRollouts: 2 },
+      );
+
+      expect(result.selectedRollouts).toBe(2);
+      expect(result.uploadedImages).toBe(1);
+      expect(result.skippedExistingImages).toBe(1);
+      expect(result.dryRun).toBe(false);
+      expect(result.ingestResult?.artifactsUpserted).toBe(2);
+      expect(uploadedKeys).toEqual([buildLarkS3Key(r2, 0, r2.screenshots[0]!)]);
+      expect(ingestPayload).toBeTruthy();
+    } finally {
+      await fs.rm(path.dirname(tarPath), { recursive: true, force: true });
     }
   });
 });

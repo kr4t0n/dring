@@ -15,6 +15,11 @@ export interface S3Service {
   objectExists(key: string): Promise<boolean>;
   putObject(params: { key: string; body: Buffer | string; contentType: string }): Promise<void>;
   getPresignedGetUrl(key: string, ttlSeconds?: number): Promise<string>;
+  getPresignedPutUrl(params: {
+    key: string;
+    contentType: string;
+    ttlSeconds?: number;
+  }): Promise<string>;
 }
 
 export function sanitizeS3Key(key: string): string {
@@ -36,6 +41,10 @@ export function createS3Service(config: AppConfig): S3Service {
     endpoint: config.S3_ENDPOINT,
     forcePathStyle: config.S3_FORCE_PATH_STYLE,
     credentials,
+    // Avoid AWS SDK v3 default flexible CRC32 checksums on presigned PUTs and
+    // S3-compatible providers (RustFS, MinIO, Backblaze B2, R2).
+    requestChecksumCalculation: 'WHEN_REQUIRED',
+    responseChecksumValidation: 'WHEN_REQUIRED',
   });
 
   // Separate client targeting browser-reachable endpoint so SigV4 Host header matches browser URLs.
@@ -44,6 +53,8 @@ export function createS3Service(config: AppConfig): S3Service {
     endpoint: config.S3_PUBLIC_ENDPOINT_RESOLVED,
     forcePathStyle: config.S3_FORCE_PATH_STYLE,
     credentials,
+    requestChecksumCalculation: 'WHEN_REQUIRED',
+    responseChecksumValidation: 'WHEN_REQUIRED',
   });
 
   return {
@@ -84,6 +95,16 @@ export function createS3Service(config: AppConfig): S3Service {
       const command = new GetObjectCommand({
         Bucket: config.S3_BUCKET,
         Key: safeKey,
+      });
+      return getSignedUrl(publicClient, command, { expiresIn: ttlSeconds });
+    },
+
+    async getPresignedPutUrl({ key, contentType, ttlSeconds = config.S3_PRESIGN_TTL_SECONDS }) {
+      const safeKey = sanitizeS3Key(key);
+      const command = new PutObjectCommand({
+        Bucket: config.S3_BUCKET,
+        Key: safeKey,
+        ContentType: contentType,
       });
       return getSignedUrl(publicClient, command, { expiresIn: ttlSeconds });
     },

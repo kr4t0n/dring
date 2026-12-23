@@ -91,20 +91,27 @@ Pass `--skip-s3-check` only when importing metadata against an offline S3 fixtur
 Import real rollout archives (`metadata.jsonl` + `rollouts/<id>/screenshots/page_0001.jpg`) directly without extracting the full tarball to disk. Streams only selected JPEGs, verifies SHA-256 checksums, parses actual JPEG dimensions, skips already-uploaded S3 keys, and upserts idempotently via `ingestManifest`:
 
 ```bash
-# Dry-run selection across all categories (keeps all repeats per package)
-set -a && source .env && set +a
+# Dry-run selection across all categories (offline, no DB or API required)
 pnpm --filter @dring/api import:lark-tarball \
   --file /path/to/lark-slides-single-480422013.tar.gz \
   --per-category 3 \
   --dry-run
 
-# Import dev subset into local Postgres + RustFS S3
+# Import directly to a remote dring API using ADMIN_API_TOKEN (presigned S3 PUT + /api/admin/ingest)
+set -a && source .env.prod && set +a
+pnpm --filter @dring/api import:lark-tarball \
+  --file /path/to/lark-slides-single-480422013.tar.gz \
+  --api-url https://dring-api.example.com \
+  --limit-rollouts 10
+
+# Or import locally against Postgres + RustFS S3 directly
+set -a && source .env && set +a
 pnpm --filter @dring/api import:lark-tarball \
   --file /path/to/lark-slides-single-480422013.tar.gz \
   --per-category 3
 ```
 
-Supported flags: `--per-category <N>`, `--limit-packages <N>`, `--categories <a,b>`, `--packages <id1,id2>`, `--model-label <name>`, `--include-unmatched`, `--concurrency <N>`, `--dry-run`.
+Supported flags: `--api-url <url>`, `--api-token <token>`, `--per-category <N>`, `--limit-packages <N>`, `--limit-rollouts <N>`, `--categories <a,b>`, `--packages <id1,id2>`, `--model-label <name>`, `--include-unmatched`, `--concurrency <N>`, `--dry-run`.
 
 ## Environment Variables
 
@@ -114,7 +121,7 @@ See `.env.example` for the complete list:
 - `API_PORT`, `API_HOST`, `CORS_ORIGIN`: Fastify API binding and CORS origin
 - `JWT_SECRET`, `SESSION_COOKIE_NAME`, `COOKIE_SECURE`, `COOKIE_SAME_SITE`: HTTP-only JWT cookie settings (`COOKIE_SAME_SITE=none` with `COOKIE_SECURE=true` for cross-site domains such as `*.ts.net`)
 - `ADMIN_EMAIL`, `ADMIN_PASSWORD`: Optional production bootstrap admin credentials (inserted only on first boot when `users` is empty in non-development mode)
-- `ADMIN_API_TOKEN`: Optional static admin service token (>= 16 chars) accepted via `X-API-Key` or `Authorization: Bearer` for programmatic `admin`/`viewer` API calls (`POST /api/admin/users`, `POST /api/admin/ingest`, `POST /api/admin/matches`, `GET /api/benchmark`, `GET /api/admin/analytics`); disabled when unset and blocked from human annotation/review write routes
+- `ADMIN_API_TOKEN`: Optional static admin service token (>= 16 chars) accepted via `X-API-Key` or `Authorization: Bearer` for programmatic `admin`/`viewer` API calls (`POST /api/admin/users`, `POST /api/admin/uploads/presign`, `POST /api/admin/ingest`, `POST /api/admin/matches`, `GET /api/benchmark`, `GET /api/admin/analytics`); disabled when unset and blocked from human annotation/review write routes
 - `S3_ENDPOINT`: Internal S3 endpoint used by the API (`http://s3:9000` in Docker)
 - `S3_PUBLIC_ENDPOINT`: Browser-reachable S3 endpoint used when signing presigned GET URLs (`http://localhost:9000` in local Docker)
 - `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_FORCE_PATH_STYLE`, `S3_PRESIGN_TTL_SECONDS`: S3 credentials and presign config

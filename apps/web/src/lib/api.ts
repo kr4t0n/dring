@@ -218,6 +218,75 @@ export interface GalleryArtifactDto {
   prompt: { id: string; version: number; promptText: string };
 }
 
+export interface PromptStackModelSummary {
+  id: string;
+  name: string;
+  alias: string | null;
+  reasoningEffort: string | null;
+  provider: string;
+  version: string;
+  trialCount: number;
+}
+
+export interface PromptStackDto {
+  prompt: {
+    id: string;
+    version: number;
+    promptText: string;
+  };
+  task: {
+    id: string;
+    externalKey: string;
+    category: ArtifactCategory;
+    domain: string;
+    dataset: string | null;
+    taskType: string | null;
+    title: string;
+  };
+  artifactCount: number;
+  modelCount: number;
+  latestGeneratedAt: string;
+  models: PromptStackModelSummary[];
+  cover: {
+    artifactId: string;
+    modelName: string;
+    trial: number;
+    slideCount: number;
+    imageUrl: string | null;
+    width: number | null;
+    height: number | null;
+  };
+}
+
+export interface PromptStacksResponse {
+  prompts: PromptStackDto[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface PromptDetailResponse {
+  prompt: {
+    id: string;
+    version: number;
+    promptText: string;
+  };
+  task: {
+    id: string;
+    externalKey: string;
+    category: ArtifactCategory;
+    domain: string;
+    dataset: string | null;
+    taskType: string | null;
+    title: string;
+  };
+  totalArtifacts: number;
+  models: Array<{
+    model: GalleryArtifactDto['model'];
+    artifacts: GalleryArtifactDto[];
+  }>;
+}
+
 export interface AdminUserDto {
   id: string;
   email: string;

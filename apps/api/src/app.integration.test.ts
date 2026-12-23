@@ -220,6 +220,57 @@ describe.skipIf(!SHOULD_RUN)('dring end-to-end API integration (Postgres + RustF
       .map((m) => m.id);
     expect(createdModelIds).toHaveLength(3);
 
+    // 2a. Verify prompt-grouped Gallery endpoints return stacked prompt summaries and per-model detail
+    const promptsListRes = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/artifacts/prompts?limit=24&offset=0',
+      headers: { cookie: viewerCookie },
+    });
+    expect(promptsListRes.statusCode).toBe(200);
+    const promptStacks = promptsListRes.json().prompts as Array<{
+      prompt: { id: string; version: number; promptText: string };
+      task: { externalKey: string; domain: string; title: string };
+      artifactCount: number;
+      modelCount: number;
+      models: Array<{ id: string; name: string; trialCount: number }>;
+      cover: { imageUrl: string | null; slideCount: number };
+    }>;
+    const targetStack = promptStacks.find((s) => s.task.externalKey === taskDefs[0]!.key);
+    expect(targetStack).toBeDefined();
+    expect(targetStack!.artifactCount).toBe(3);
+    expect(targetStack!.modelCount).toBe(3);
+    expect(targetStack!.models).toHaveLength(3);
+    expect(targetStack!.cover.imageUrl).toBeTruthy();
+    expect(targetStack!.cover.slideCount).toBe(2);
+
+    const promptDetailRes = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/artifacts/prompts/${targetStack!.prompt.id}`,
+      headers: { cookie: viewerCookie },
+    });
+    expect(promptDetailRes.statusCode).toBe(200);
+    const promptDetail = promptDetailRes.json() as {
+      totalArtifacts: number;
+      models: Array<{ model: { name: string }; artifacts: Array<{ trial: number }> }>;
+    };
+    expect(promptDetail.totalArtifacts).toBe(3);
+    expect(promptDetail.models).toHaveLength(3);
+    expect(promptDetail.models.map((m) => m.model.name)).toEqual([...modelNames].sort());
+
+    const invalidPromptRes = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/artifacts/prompts/not-a-uuid',
+      headers: { cookie: viewerCookie },
+    });
+    expect(invalidPromptRes.statusCode).toBe(400);
+
+    const missingPromptRes = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/artifacts/prompts/${randomUUID()}`,
+      headers: { cookie: viewerCookie },
+    });
+    expect(missingPromptRes.statusCode).toBe(404);
+
     const createMatchRes = await ctx.app.inject({
       method: 'POST',
       url: '/api/admin/matches',

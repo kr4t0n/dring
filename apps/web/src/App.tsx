@@ -10,6 +10,7 @@ import { AnnotateWorkspacePage } from './features/annotate/AnnotateWorkspacePage
 import { LoginPage } from './features/auth/LoginPage';
 import { BenchmarkPage } from './features/benchmark/BenchmarkPage';
 import { GalleryPage } from './features/gallery/GalleryPage';
+import { GalleryPromptPage } from './features/gallery/GalleryPromptPage';
 import { ReviewInspectPage } from './features/review/ReviewInspectPage';
 import { ReviewQueuePage } from './features/review/ReviewQueuePage';
 import { AuthProvider, useAuth } from './lib/auth-context';
@@ -124,6 +125,14 @@ export function App() {
                 element={
                   <ProtectedRoute roles={['viewer', 'admin']}>
                     <GalleryPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/gallery/prompts/:promptId"
+                element={
+                  <ProtectedRoute roles={['viewer', 'admin']}>
+                    <GalleryPromptPage />
                   </ProtectedRoute>
                 }
               />

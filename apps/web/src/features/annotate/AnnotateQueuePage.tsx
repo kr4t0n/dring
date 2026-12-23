@@ -1,0 +1,241 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Alert } from '../../components/nodex/alert/component';
+import { Badge } from '../../components/nodex/badge/component';
+import { Button } from '../../components/nodex/button/component';
+import { Card, CardBody, CardCaption, CardSubtitle, CardTitle } from '../../components/nodex/card/component';
+import { EmptyState } from '../../components/nodex/empty-state/component';
+import { Progress } from '../../components/nodex/progress/component';
+import { Rule } from '../../components/nodex/rule/component';
+import { Status } from '../../components/nodex/status/component';
+import { ApiError, apiRequest, type AnnotateQueueTicketDto } from '../../lib/api';
+
+function statusState(status: AnnotateQueueTicketDto['status']): 'idle' | 'working' | 'done' | 'failed' {
+  if (status === 'approved') return 'done';
+  if (status === 'rejected') return 'failed';
+  if (status === 'in_progress' || status === 'submitted' || status === 'in_review') return 'working';
+  return 'idle';
+}
+
+export function AnnotateQueuePage() {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [claimError, setClaimError] = useState<string | null>(null);
+
+  const queueQuery = useQuery({
+    queryKey: ['tickets', 'annotate'],
+    queryFn: () => apiRequest<{ tickets: AnnotateQueueTicketDto[] }>('/api/tickets/annotate'),
+  });
+
+  const claimMutation = useMutation({
+    mutationFn: (ticketId: string) =>
+      apiRequest(`/api/tickets/${ticketId}/claim`, { method: 'POST' }),
+    onSuccess: (_data, ticketId) => {
+      setClaimError(null);
+      void queryClient.invalidateQueries({ queryKey: ['tickets', 'annotate'] });
+      navigate(`/annotate/${ticketId}`);
+    },
+    onError: (err) => {
+      setClaimError(err instanceof ApiError ? err.message : 'Unable to claim ticket');
+    },
+  });
+
+  const tickets = queueQuery.data?.tickets ?? [];
+  const rejected = tickets.filter((t) => t.isMine && t.status === 'rejected');
+  const activeMine = tickets.filter(
+    (t) => t.isMine && ['assigned', 'in_progress'].includes(t.status),
+  );
+  const submittedOrDone = tickets.filter(
+    (t) => t.isMine && ['submitted', 'in_review', 'approved'].includes(t.status),
+  );
+  const openPool = tickets.filter((t) => !t.isMine && t.status === 'open');
+
+  return (
+    <div className="space-y-8">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="text-[9.5px] font-medium uppercase tracking-[0.08em] text-muted">
+            Annotator Queue
+          </p>
+          <h1 className="mt-1 text-[22px] font-extrabold tracking-[-0.02em] text-ink">
+            Blind Comparison Tickets
+          </h1>
+          <p className="mt-1 text-[12px] text-muted">
+            Each ticket presents randomized Left and Right slide decks with model identities hidden.
+          </p>
+        </div>
+        <Button variant="outline" onClick={() => void queueQuery.refetch()}>
+          Refresh Queue
+        </Button>
+      </div>
+
+      {claimError && (
+        <Alert severity="critical" role="alert" title="Unable to claim ticket">
+          {claimError}
+        </Alert>
+      )}
+
+      {queueQuery.isLoading ? (
+        <p className="text-muted">Loading tickets...</p>
+      ) : tickets.length === 0 ? (
+        <EmptyState
+          title="No tickets available yet"
+          hint="Ask an admin to generate a match and assign or open tickets for annotation."
+        />
+      ) : (
+        <div className="space-y-8">
+          {rejected.length > 0 && (
+            <section className="space-y-4">
+              <div className="flex items-center gap-2">
+                <h2 className="text-[13px] font-bold uppercase tracking-[0.06em] text-ink">
+                  Needs Revision
+                </h2>
+                <Badge variant="solid">{rejected.length}</Badge>
+              </div>
+              <div className="grid grid-cols-1 gap-grid-gap md:grid-cols-2">
+                {rejected.map((ticket) => (
+                  <Card key={ticket.id}>
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <CardTitle>
+                          Ticket #{ticket.sequenceNumber} · {ticket.matchName}
+                        </CardTitle>
+                        <CardSubtitle>Revision {ticket.revision} — Returned by reviewer</CardSubtitle>
+                      </div>
+                      <Status state="failed">Rejected</Status>
+                    </div>
+                    <CardBody className="space-y-3">
+                      {ticket.latestReviewSummary && (
+                        <Alert
+                          severity="important"
+                          title={`Reviewer feedback (${ticket.latestReviewSummary.flaggedCount} flagged)`}
+                        >
+                          {ticket.latestReviewSummary.summaryComment}
+                        </Alert>
+                      )}
+                      <Progress
+                        label="Items labeled"
+                        value={ticket.completedItems}
+                        max={Math.max(1, ticket.totalItems)}
+                        valueLabel={`${ticket.completedItems} / ${ticket.totalItems}`}
+                      />
+                      <div className="pt-1">
+                        <Button onClick={() => navigate(`/annotate/${ticket.id}`)}>
+                          Revise Ticket
+                        </Button>
+                      </div>
+                    </CardBody>
+                  </Card>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {activeMine.length > 0 && (
+            <section className="space-y-4">
+              <div className="flex items-center gap-2">
+                <h2 className="text-[13px] font-bold uppercase tracking-[0.06em] text-ink">
+                  My Active Tickets
+                </h2>
+                <Badge variant="outline">{activeMine.length}</Badge>
+              </div>
+              <div className="grid grid-cols-1 gap-grid-gap md:grid-cols-2">
+                {activeMine.map((ticket) => (
+                  <Card key={ticket.id}>
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <CardTitle>
+                          Ticket #{ticket.sequenceNumber} · {ticket.matchName}
+                        </CardTitle>
+                        <CardSubtitle>
+                          {ticket.category} · Rev {ticket.revision}
+                        </CardSubtitle>
+                      </div>
+                      <Status state={statusState(ticket.status)}>{ticket.status}</Status>
+                    </div>
+                    <CardBody className="space-y-4">
+                      <Progress
+                        label="Completion"
+                        value={ticket.completedItems}
+                        max={Math.max(1, ticket.totalItems)}
+                        valueLabel={`${ticket.completedItems} / ${ticket.totalItems}`}
+                      />
+                      <div>
+                        <Button onClick={() => navigate(`/annotate/${ticket.id}`)}>
+                          {ticket.completedItems > 0 ? 'Continue Labeling' : 'Start Labeling'}
+                        </Button>
+                      </div>
+                    </CardBody>
+                  </Card>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {openPool.length > 0 && (
+            <section className="space-y-4">
+              <Rule />
+              <div className="flex items-center gap-2">
+                <h2 className="text-[13px] font-bold uppercase tracking-[0.06em] text-ink">
+                  Open Pool (Self-Claim)
+                </h2>
+                <Badge variant="dashed">{openPool.length}</Badge>
+              </div>
+              <div className="grid grid-cols-1 gap-grid-gap md:grid-cols-2 lg:grid-cols-3">
+                {openPool.map((ticket) => (
+                  <Card key={ticket.id}>
+                    <CardTitle>Ticket #{ticket.sequenceNumber}</CardTitle>
+                    <CardSubtitle>{ticket.matchName}</CardSubtitle>
+                    <CardBody className="space-y-3">
+                      <CardCaption>
+                        {ticket.totalItems} blind pairs · {ticket.category}
+                      </CardCaption>
+                      <Button
+                        variant="outline"
+                        disabled={claimMutation.isPending}
+                        onClick={() => claimMutation.mutate(ticket.id)}
+                      >
+                        Claim Ticket
+                      </Button>
+                    </CardBody>
+                  </Card>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {submittedOrDone.length > 0 && (
+            <section className="space-y-4">
+              <Rule />
+              <div className="flex items-center gap-2">
+                <h2 className="text-[13px] font-bold uppercase tracking-[0.06em] text-muted">
+                  Submitted & Approved
+                </h2>
+                <Badge variant="quiet">{submittedOrDone.length}</Badge>
+              </div>
+              <div className="grid grid-cols-1 gap-grid-gap md:grid-cols-2 lg:grid-cols-3">
+                {submittedOrDone.map((ticket) => (
+                  <Card key={ticket.id} variant="plain" className="border border-grid">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <CardTitle>Ticket #{ticket.sequenceNumber}</CardTitle>
+                        <CardSubtitle>{ticket.matchName}</CardSubtitle>
+                      </div>
+                      <Status state={statusState(ticket.status)}>{ticket.status}</Status>
+                    </div>
+                    <CardBody>
+                      <Button variant="quiet" onClick={() => navigate(`/annotate/${ticket.id}`)}>
+                        Inspect Submission
+                      </Button>
+                    </CardBody>
+                  </Card>
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

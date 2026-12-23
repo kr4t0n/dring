@@ -1,0 +1,135 @@
+@layer components {
+  /* stat - shared primitive, themed by the active language's tokens.
+
+   A measured figure with its label, for the row of numbers that usually sits
+   beside a chart. The most common thing in a data interface that is not itself
+   a chart.
+
+   Numerals are tabular throughout. A column of figures that does not align on
+   the decimal cannot be scanned, and scanning is the entire purpose. */
+
+  .nx-stat {
+    display: flex;
+    flex-direction: column;
+    gap: var(--nx-space-statGap);
+    font-family: var(--nx-font-ui);
+    color: var(--nx-ink);
+  }
+
+  /* Label above the value, not below. The reader needs to know what they are
+   looking at before they read it, and a label underneath makes the number
+   ambiguous for the length of a glance. */
+  .nx-stat__label {
+    font-size: var(--nx-type-label-size);
+    font-weight: var(--nx-type-label-weight);
+    letter-spacing: var(--nx-type-label-tracking);
+    text-transform: uppercase;
+    color: var(--nx-muted);
+  }
+
+  .nx-stat__value {
+    font-size: var(--nx-type-stat-size);
+    font-weight: var(--nx-font-weight-bold);
+    letter-spacing: var(--nx-type-stat-tracking);
+    line-height: var(--nx-type-stat-lineHeight);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* The unit rides with the value at a smaller size rather than being part of the
+   number, so a column of values still aligns. */
+  .nx-stat__unit {
+    font-size: var(--nx-type-stat-unitSize);
+    font-weight: var(--nx-font-weight-semibold);
+    letter-spacing: 0;
+    color: var(--nx-muted);
+    margin-left: var(--nx-space-statUnitGap);
+  }
+
+  .nx-stat__note {
+    font-size: var(--nx-type-help-size);
+    line-height: var(--nx-type-help-lineHeight);
+    color: var(--nx-muted);
+  }
+
+  /* Direction of change.
+
+   Without a hue there is no green-up and red-down, so direction is carried by a
+   drawn mark and the sign, and magnitude by weight. That is arguably clearer:
+   colour-coded deltas are invisible to a good share of readers anyway. */
+  .nx-stat__delta {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--nx-space-statDeltaGap);
+    font-size: var(--nx-type-stat-deltaSize);
+    font-weight: var(--nx-font-weight-semibold);
+    font-variant-numeric: tabular-nums;
+    color: var(--nx-muted);
+  }
+
+  .nx-stat__delta::before {
+    content: '';
+    width: 0;
+    height: 0;
+    border-left: 3.5px solid transparent;
+    border-right: 3.5px solid transparent;
+  }
+
+  .nx-stat__delta--up::before {
+    border-bottom: 5px solid var(--nx-ink);
+  }
+
+  .nx-stat__delta--down::before {
+    border-top: 5px solid var(--nx-ink);
+  }
+
+  /* Flat needs a mark too, or its absence reads as a rendering failure. */
+  .nx-stat__delta--flat::before {
+    width: 7px;
+    height: 0;
+    border: 0;
+    border-top: calc(var(--nx-stroke-hairline) * 2) solid var(--nx-muted);
+  }
+
+  .nx-stat__delta--strong {
+    color: var(--nx-ink);
+    font-weight: var(--nx-font-weight-bold);
+  }
+
+  /* Sizes. Small for a dense row, large for a single headline figure. */
+  .nx-stat--sm .nx-stat__value {
+    font-size: var(--nx-type-stat-smallSize);
+    letter-spacing: var(--nx-type-stat-smallTracking);
+  }
+
+  .nx-stat--lg .nx-stat__value {
+    font-size: var(--nx-type-stat-largeSize);
+    letter-spacing: var(--nx-type-stat-largeTracking);
+  }
+
+  /* A group separated by hairlines rather than cards, consistent with a language
+   that has no elevation model. */
+  .nx-stat-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--nx-space-statGroupGap);
+  }
+
+  .nx-stat-group--ruled > .nx-stat + .nx-stat {
+    padding-left: var(--nx-space-statGroupGap);
+    border-left: var(--nx-stroke-hairline) solid var(--nx-border);
+  }
+
+  /* Stacked, for a sidebar beside a chart. */
+  .nx-stat-group--stack {
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .nx-stat-group--stack > .nx-stat {
+    padding: var(--nx-space-statStackPadding);
+  }
+
+  .nx-stat-group--stack > .nx-stat + .nx-stat {
+    border-top: var(--nx-stroke-hairline) solid var(--nx-border);
+  }
+}

@@ -1,6 +1,31 @@
+import autoprefixer from 'autoprefixer';
+import tailwindcss from 'tailwindcss';
+
+/**
+ * Nodex primitives use native CSS `@layer components`. Tailwind CSS v3 treats
+ * `@layer components` as a Tailwind directive and errors when a standalone CSS
+ * file lacks `@tailwind components`. Moving nodex files into `@layer nx-components`
+ * during `Once` (before Tailwind runs) preserves native CSS cascade ordering
+ * (`base < nx-components < components < utilities`).
+ */
+function scopeNodexLayers() {
+  return {
+    postcssPlugin: 'scope-nodex-layers',
+    Once(root) {
+      const file = root.source?.input?.file ?? '';
+      if (!file.includes('/components/nodex/') && !file.includes('\\components\\nodex\\')) {
+        return;
+      }
+      root.walkAtRules('layer', (atRule) => {
+        if (atRule.params.trim() === 'components') {
+          atRule.params = 'nx-components';
+        }
+      });
+    },
+  };
+}
+scopeNodexLayers.postcss = true;
+
 export default {
-  plugins: {
-    tailwindcss: {},
-    autoprefixer: {},
-  },
+  plugins: [scopeNodexLayers(), tailwindcss(), autoprefixer()],
 };

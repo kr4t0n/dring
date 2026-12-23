@@ -1,0 +1,127 @@
+@layer components {
+  /* textarea - shared primitive, themed by the active language's tokens.
+
+   Kept separate from input rather than made a variant of it, because a
+   multi-line field has concerns a single-line one does not: resize behaviour, a
+   minimum height, and a corner radius that cannot be a pill.
+
+   The shape rule in this system is that interactive elements take the pill
+   radius and containers take the card radius. A textarea is the exception and
+   it is a deliberate one: a pill radius on a four-row box bows the corners into
+   the text. It takes the card radius instead.
+
+   The field wrapper is duplicated from the input primitive: primitives are
+   copied individually, so each must stand alone. */
+
+  .nx-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--nx-space-fieldGap);
+    font-family: var(--nx-font-sans);
+  }
+
+  .nx-field__label {
+    font-family: var(--nx-font-ui);
+    font-size: var(--nx-type-uiLabel-size);
+    font-weight: var(--nx-type-uiLabel-weight);
+    letter-spacing: var(--nx-type-uiLabel-tracking);
+    text-transform: var(--nx-type-uiLabel-transform);
+    color: var(--nx-muted);
+  }
+
+  .nx-textarea {
+    box-shadow: var(--nx-shadow-control) var(--nx-ink);
+    width: 100%;
+    min-height: 5.5em;
+    padding: var(--nx-space-textareaPadding);
+    border: var(--nx-stroke-hairline) solid
+      var(--nx-fieldBorder, var(--nx-border));
+    border-radius: var(--nx-radius-card);
+    background: var(--nx-fieldFill);
+    color: var(--nx-ink);
+    font-family: var(--nx-font-sans);
+    font-size: var(--nx-type-control-size);
+    line-height: var(--nx-type-control-multilineLineHeight);
+    /* Vertical only. Horizontal resize breaks the measure, and both axes let a
+     reader drag the field into a shape no layout anticipated. */
+    resize: vertical;
+    transition: border-color var(--nx-motion-control-duration)
+      var(--nx-motion-control-easing);
+  }
+
+  /* Grow with the content where the browser supports it, which removes the need
+   for the scroll-height JavaScript this pattern usually requires. Browsers
+   without it keep the min-height and the resize handle. */
+  @supports (field-sizing: content) {
+    .nx-textarea--auto {
+      field-sizing: content;
+      resize: none;
+      max-height: 18em;
+    }
+  }
+
+  /* Placeholder uses the muted token, not faint: faint fails contrast at this
+   size against the field background. */
+  .nx-textarea::placeholder {
+    color: var(--nx-muted);
+    opacity: 1;
+  }
+
+  .nx-textarea:hover {
+    border-color: var(--nx-muted);
+  }
+
+  .nx-textarea:focus {
+    outline: none;
+    border-color: var(--nx-ink);
+  }
+
+  .nx-textarea:focus-visible {
+    outline: var(--nx-stroke-hairline) solid var(--nx-ink);
+    outline-offset: 2px;
+  }
+
+  .nx-textarea:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    resize: none;
+  }
+
+  /* Monospace, for a field holding tokens, config, or a chart option object. */
+  .nx-textarea--mono {
+    font-family: var(--nx-font-mono);
+    font-size: var(--nx-type-code-blockSize);
+    line-height: var(--nx-type-code-blockLineHeight);
+  }
+
+  .nx-field__help {
+    font-size: var(--nx-type-help-size);
+    line-height: var(--nx-type-help-lineHeight);
+    color: var(--nx-muted);
+  }
+
+  /* A count sits with the helper text rather than inside the field, where it
+   would overlap the last line of a full textarea. */
+  .nx-field__foot {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--nx-space-labelValueGap);
+    font-size: var(--nx-type-help-size);
+    color: var(--nx-muted);
+  }
+
+  .nx-field__count {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .nx-field[data-invalid='true'] .nx-textarea {
+    border-color: var(--nx-ink);
+    border-style: dashed;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nx-textarea {
+      transition: none;
+    }
+  }
+}

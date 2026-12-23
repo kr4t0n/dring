@@ -148,6 +148,13 @@ export const en = {
   'viewer.slideAlt': '{title} — slide {num}',
   'viewer.thumbnailAlt': '{title} thumbnail {num}',
   'viewer.zoomedAlt': '{title} slide {num} zoomed',
+  'viewer.zoomIn': 'Zoom in',
+  'viewer.zoomOut': 'Zoom out',
+  'viewer.resetZoom': 'Fit',
+  'viewer.openOriginal': 'Open image',
+  'viewer.lightboxHint': 'Click or scroll to zoom · Drag to pan · Double-click to reset · Esc to close',
+  'viewer.lightboxCompareHint':
+    'Click or scroll to zoom · Drag to pan · ←/→ switch option · Esc to close',
 
   // Annotate Queue
   'annotate.kicker': 'Annotator Queue',

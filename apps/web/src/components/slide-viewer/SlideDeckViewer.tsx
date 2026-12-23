@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import type { SignedPreviewSlide } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
 import { Button } from '../nodex/button/component';
-import { Dialog } from '../nodex/dialog/component';
+import { ImageLightbox } from './ImageLightbox';
 
 export interface SlideDeckViewerProps {
   title: string;
@@ -13,6 +13,8 @@ export interface SlideDeckViewerProps {
   onSlideIndexChange: (nextIndex: number) => void;
   viewMode: 'stage' | 'grid';
   highlighted?: boolean;
+  /** Optional external lightbox trigger (used by DualArtifactCompare for Left/Right switching). */
+  onRequestLightbox?: () => void;
 }
 
 export function SlideDeckViewer({
@@ -23,6 +25,7 @@ export function SlideDeckViewer({
   onSlideIndexChange,
   viewMode,
   highlighted = false,
+  onRequestLightbox,
 }: SlideDeckViewerProps) {
   const { t } = useI18n();
   const [lightboxOpen, setLightboxOpen] = useState(false);
@@ -44,6 +47,14 @@ export function SlideDeckViewer({
       img.src = prev.imageUrl;
     }
   }, [slides, safeIndex]);
+
+  function openLightbox() {
+    if (onRequestLightbox) {
+      onRequestLightbox();
+    } else {
+      setLightboxOpen(true);
+    }
+  }
 
   if (!currentSlide) {
     return (
@@ -73,7 +84,7 @@ export function SlideDeckViewer({
           )}
           <Button
             variant="quiet"
-            onClick={() => setLightboxOpen(true)}
+            onClick={openLightbox}
             aria-label={t('viewer.zoomSlideAria', { title, num: safeIndex + 1 })}
           >
             <Maximize2 className="h-3.5 w-3.5" />
@@ -86,7 +97,7 @@ export function SlideDeckViewer({
           <div className="relative overflow-hidden rounded-[12px] border border-grid bg-paper">
             <button
               type="button"
-              onClick={() => setLightboxOpen(true)}
+              onClick={openLightbox}
               className="block w-full cursor-zoom-in focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink"
               aria-label={t('viewer.inspectSlideAria', { title, num: safeIndex + 1 })}
             >
@@ -155,7 +166,7 @@ export function SlideDeckViewer({
               type="button"
               onClick={() => {
                 onSlideIndexChange(idx);
-                setLightboxOpen(true);
+                openLightbox();
               }}
               className={[
                 'group overflow-hidden rounded-[10px] border text-left transition-colors duration-control',
@@ -177,56 +188,34 @@ export function SlideDeckViewer({
         </div>
       )}
 
-      <Dialog
-        open={lightboxOpen}
-        onOpenChange={setLightboxOpen}
-        wide
-        title={
-          isSingleSlide
-            ? title
-            : t('viewer.slideOfTitle', {
-                title,
-                current: safeIndex + 1,
-                total: slides.length,
-              })
-        }
-        description={subtitle}
-        actions={
-          <div className="flex w-full items-center justify-between gap-2">
-            {!isSingleSlide ? (
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  disabled={safeIndex <= 0}
-                  onClick={() => onSlideIndexChange(safeIndex - 1)}
-                >
-                  {t('viewer.prevSlide')}
-                </Button>
-                <Button
-                  variant="outline"
-                  disabled={safeIndex >= slides.length - 1}
-                  onClick={() => onSlideIndexChange(safeIndex + 1)}
-                >
-                  {t('viewer.nextSlide')}
-                </Button>
-              </div>
-            ) : (
-              <div />
-            )}
-            <Button variant="solid" onClick={() => setLightboxOpen(false)}>
-              {t('common.close')}
-            </Button>
-          </div>
-        }
-      >
-        <div className="mt-3 overflow-hidden rounded-[10px] border border-grid">
-          <img
-            src={currentSlide.imageUrl}
-            alt={t('viewer.zoomedAlt', { title, num: safeIndex + 1 })}
-            className="aspect-video w-full object-contain"
-          />
-        </div>
-      </Dialog>
+      {!onRequestLightbox && (
+        <ImageLightbox
+          open={lightboxOpen}
+          onOpenChange={setLightboxOpen}
+          title={
+            isSingleSlide
+              ? title
+              : t('viewer.slideOfTitle', {
+                  title,
+                  current: safeIndex + 1,
+                  total: slides.length,
+                })
+          }
+          subtitle={subtitle}
+          imageUrl={currentSlide.imageUrl}
+          imageAlt={t('viewer.zoomedAlt', { title, num: safeIndex + 1 })}
+          slideNav={
+            !isSingleSlide
+              ? {
+                  current: safeIndex,
+                  total: slides.length,
+                  onPrev: () => onSlideIndexChange(Math.max(0, safeIndex - 1)),
+                  onNext: () => onSlideIndexChange(Math.min(slides.length - 1, safeIndex + 1)),
+                }
+              : undefined
+          }
+        />
+      )}
     </section>
   );
 }

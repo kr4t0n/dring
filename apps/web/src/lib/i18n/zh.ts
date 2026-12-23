@@ -145,6 +145,12 @@ export const zh: Record<TranslationKey, string> = {
   'viewer.slideAlt': '{title} — 第 {num} 页',
   'viewer.thumbnailAlt': '{title} 缩略图 {num}',
   'viewer.zoomedAlt': '{title} 第 {num} 页放大图',
+  'viewer.zoomIn': '放大',
+  'viewer.zoomOut': '缩小',
+  'viewer.resetZoom': '适应窗口',
+  'viewer.openOriginal': '新标签页打开',
+  'viewer.lightboxHint': '点击或滚轮缩放 · 拖拽平移 · 双击还原 · Esc 关闭',
+  'viewer.lightboxCompareHint': '点击或滚轮缩放 · 拖拽平移 · ←/→ 切换左右方案 · Esc 关闭',
 
   // Annotate Queue
   'annotate.kicker': '标注队列',

@@ -361,6 +361,7 @@ export function GalleryPromptPage() {
           if (!open) setInspectArtifact(null);
         }}
         wide
+        className="w-[min(1080px,calc(100vw-48px))] max-w-none"
         title={
           inspectArtifact
             ? `${inspectArtifact.model.name} · ${t('common.trial', { trial: inspectArtifact.trial })}`
@@ -465,6 +466,7 @@ export function GalleryPromptPage() {
         open={compareOpen && compareArtifacts.length === 2}
         onOpenChange={setCompareOpen}
         wide
+        className="w-[min(1320px,calc(100vw-48px))] max-w-none"
         title={t('gallery.compareDialogTitle')}
         description={
           compareArtifacts.length === 2

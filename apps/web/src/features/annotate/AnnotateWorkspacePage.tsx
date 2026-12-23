@@ -214,6 +214,7 @@ export function AnnotateWorkspacePage() {
   // Keyboard shortcuts for fast expert annotation: [ / ] change pair, 1..4 pick overall choice
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
+      if (document.querySelector('dialog[open]')) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&

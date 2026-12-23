@@ -4,6 +4,7 @@ import { useI18n, type I18nContextValue } from '../../lib/i18n';
 import { Button } from '../nodex/button/component';
 import { Kbd } from '../nodex/code/component';
 import { Switch } from '../nodex/switch/component';
+import { ImageLightbox } from './ImageLightbox';
 import { SlideDeckViewer } from './SlideDeckViewer';
 
 export interface CompareSide {
@@ -26,6 +27,7 @@ function renderArtifactPreview(
   onIndexChange: (next: number) => void,
   viewMode: 'stage' | 'grid',
   t: I18nContextValue['t'],
+  onRequestLightbox?: () => void,
 ) {
   if (!side) {
     return (
@@ -47,6 +49,7 @@ function renderArtifactPreview(
           onSlideIndexChange={onIndexChange}
           viewMode={viewMode}
           highlighted={side.highlighted}
+          onRequestLightbox={onRequestLightbox}
         />
       );
     case 'sheet':
@@ -95,10 +98,12 @@ export function DualArtifactCompare({
   const [viewMode, setViewMode] = useState<'stage' | 'grid'>('stage');
   const [leftIndex, setLeftIndex] = useState(0);
   const [rightIndex, setRightIndex] = useState(0);
+  const [lightboxSide, setLightboxSide] = useState<'left' | 'right' | null>(null);
 
   useEffect(() => {
     setLeftIndex(0);
     setRightIndex(0);
+    setLightboxSide(null);
   }, [resetKey]);
 
   const leftMax = left?.preview.kind === 'slides' ? left.preview.slides.length - 1 : 0;
@@ -123,7 +128,7 @@ export function DualArtifactCompare({
   }
 
   useEffect(() => {
-    if (!enableKeyboardNav || !hasMultiSlide) return;
+    if (!enableKeyboardNav || !hasMultiSlide || lightboxSide !== null) return;
     function onKeyDown(e: KeyboardEvent) {
       const target = e.target as HTMLElement | null;
       if (
@@ -148,7 +153,22 @@ export function DualArtifactCompare({
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [enableKeyboardNav, hasMultiSlide, syncSlides, leftMax, rightMax]);
+  }, [enableKeyboardNav, hasMultiSlide, lightboxSide, syncSlides, leftMax, rightMax]);
+
+  const activeSideData = lightboxSide === 'left' ? left : lightboxSide === 'right' ? right : null;
+  const activeSlides =
+    activeSideData?.preview.kind === 'slides' ? activeSideData.preview.slides : [];
+  const activeSlideIdx = lightboxSide === 'left' ? leftIndex : rightIndex;
+  const safeActiveIdx = Math.min(
+    Math.max(0, activeSlideIdx),
+    Math.max(0, activeSlides.length - 1),
+  );
+  const activeSlide = activeSlides[safeActiveIdx];
+  const canSwitchSides =
+    left?.preview.kind === 'slides' &&
+    left.preview.slides.length > 0 &&
+    right?.preview.kind === 'slides' &&
+    right.preview.slides.length > 0;
 
   return (
     <div>
@@ -189,9 +209,73 @@ export function DualArtifactCompare({
       )}
 
       <div className="grid grid-cols-1 gap-grid-gap lg:grid-cols-2">
-        {renderArtifactPreview(left, leftIndex, handleLeftChange, effectiveViewMode, t)}
-        {renderArtifactPreview(right, rightIndex, handleRightChange, effectiveViewMode, t)}
+        {renderArtifactPreview(
+          left,
+          leftIndex,
+          handleLeftChange,
+          effectiveViewMode,
+          t,
+          left?.preview.kind === 'slides' ? () => setLightboxSide('left') : undefined,
+        )}
+        {renderArtifactPreview(
+          right,
+          rightIndex,
+          handleRightChange,
+          effectiveViewMode,
+          t,
+          right?.preview.kind === 'slides' ? () => setLightboxSide('right') : undefined,
+        )}
       </div>
+
+      {activeSideData && activeSlide && (
+        <ImageLightbox
+          open={lightboxSide !== null}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) setLightboxSide(null);
+          }}
+          title={
+            activeSlides.length <= 1
+              ? activeSideData.title
+              : t('viewer.slideOfTitle', {
+                  title: activeSideData.title,
+                  current: safeActiveIdx + 1,
+                  total: activeSlides.length,
+                })
+          }
+          subtitle={activeSideData.subtitle}
+          imageUrl={activeSlide.imageUrl}
+          imageAlt={t('viewer.zoomedAlt', {
+            title: activeSideData.title,
+            num: safeActiveIdx + 1,
+          })}
+          compareSwitcher={
+            canSwitchSides && lightboxSide && left && right
+              ? {
+                  activeSide: lightboxSide,
+                  leftLabel: left.title,
+                  rightLabel: right.title,
+                  onSelectSide: setLightboxSide,
+                }
+              : undefined
+          }
+          slideNav={
+            activeSlides.length > 1
+              ? {
+                  current: safeActiveIdx,
+                  total: activeSlides.length,
+                  onPrev: () =>
+                    lightboxSide === 'left'
+                      ? handleLeftChange(safeActiveIdx - 1)
+                      : handleRightChange(safeActiveIdx - 1),
+                  onNext: () =>
+                    lightboxSide === 'left'
+                      ? handleLeftChange(safeActiveIdx + 1)
+                      : handleRightChange(safeActiveIdx + 1),
+                }
+              : undefined
+          }
+        />
+      )}
     </div>
   );
 }

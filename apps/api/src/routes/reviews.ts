@@ -47,10 +47,12 @@ export function registerReviewRoutes(
       .innerJoin(matches, eq(tickets.matchId, matches.id))
       .leftJoin(users, eq(tickets.annotatorId, users.id))
       .where(
-        and(
-          inArray(tickets.status, ['submitted', 'in_review', 'approved', 'rejected']),
-          ne(tickets.annotatorId, caller.id),
-        ),
+        caller.isServiceToken
+          ? inArray(tickets.status, ['submitted', 'in_review', 'approved', 'rejected'])
+          : and(
+              inArray(tickets.status, ['submitted', 'in_review', 'approved', 'rejected']),
+              ne(tickets.annotatorId, caller.id),
+            ),
       )
       .orderBy(desc(tickets.submittedAt));
 
@@ -174,6 +176,11 @@ export function registerReviewRoutes(
   app.post<{ Params: { id: string } }>('/api/reviews/tickets/:id', async (request, reply) => {
     const caller = requireAnyRole(request, reply, ['reviewer', 'admin']);
     if (!caller) return;
+    if (caller.isServiceToken) {
+      return reply
+        .code(403)
+        .send({ error: 'Service API tokens cannot submit human reviews' });
+    }
 
     const parsed = SubmitReviewRequestSchema.safeParse(request.body);
     if (!parsed.success) {

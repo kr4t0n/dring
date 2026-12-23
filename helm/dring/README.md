@@ -7,7 +7,7 @@ in-cluster instances via `externalDatabase` and `objectStore`.
 
 | Field         | Value              |
 | ------------- | ------------------ |
-| Chart version | `0.1.0`            |
+| Chart version | `0.1.1`            |
 | App version   | `0.1.0`            |
 | API image     | `kr4t0n/dring-api` |
 | Web image     | `kr4t0n/dring-web` |
@@ -59,7 +59,7 @@ Vault, or a manual `kubectl create secret`) and reference them independently:
 | Block | Field | Default Key(s) |
 | --- | --- | --- |
 | `externalDatabase` | `existingSecret` | `DATABASE_URL` |
-| `auth` | `existingSecret` | `JWT_SECRET`, `ADMIN_PASSWORD` (optional) |
+| `auth` | `existingSecret` | `JWT_SECRET`, `ADMIN_PASSWORD` (optional), `ADMIN_API_TOKEN` (optional) |
 | `objectStore` | `existingSecret` | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` |
 
 All three blocks can point at the same Secret (see

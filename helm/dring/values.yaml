@@ -73,9 +73,15 @@ auth:
   # ONLY when the `users` table is empty.
   adminEmail: "admin@dring.local"
   adminPassword: ""
+  # Optional static machine-to-machine admin token (>= 16 chars) accepted via
+  # `X-API-Key` or `Authorization: Bearer` for admin/viewer endpoints
+  # (account provisioning, manifest ingestion, match creation, benchmarks).
+  # Leave empty to disable.
+  adminApiToken: ""
   existingSecret: ""
   existingSecretJwtKey: "JWT_SECRET"
   existingSecretAdminPasswordKey: "ADMIN_PASSWORD"
+  existingSecretAdminApiTokenKey: "ADMIN_API_TOKEN"
 
 # ─── API server ──────────────────────────────────────────────────────
 api:

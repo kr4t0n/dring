@@ -187,7 +187,7 @@ export function registerMatchRoutes(app: FastifyInstance, db: DbClient): void {
           matchType: input.matchType,
           splitConfig: input.splitConfig,
           status: input.generateTicketsNow ? 'active' : 'draft',
-          createdBy: caller.id,
+          createdBy: caller.isServiceToken ? null : caller.id,
         })
         .returning();
 

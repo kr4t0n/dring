@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp, type AppContext } from './app.js';
+import { loadConfig } from './config.js';
 import { userRoles, users } from './db/schema.js';
 import { hashPassword } from './services/password.js';
 
@@ -62,8 +63,13 @@ describe.skipIf(!SHOULD_RUN)('dring end-to-end API integration (Postgres + RustF
     return extractSessionCookie(res.headers);
   }
 
+  const testAdminApiToken = `dring_integration_token_${uniqueSuffix}_secret`;
+
   beforeAll(async () => {
-    ctx = await buildApp({ logger: false });
+    ctx = await buildApp({
+      config: loadConfig({ ...process.env, ADMIN_API_TOKEN: testAdminApiToken }),
+      logger: false,
+    });
     await ctx.s3.ensureBucket();
     await ctx.app.ready();
 
@@ -489,5 +495,71 @@ describe.skipIf(!SHOULD_RUN)('dring end-to-end API integration (Postgres + RustF
     const allowMethods = String(preflightRes.headers['access-control-allow-methods'] ?? '');
     expect(allowMethods).toContain('PUT');
     expect(allowMethods).toContain('PATCH');
+
+    // 10. Verify ADMIN_API_TOKEN allows direct admin & viewer API calls (X-API-Key & Bearer)
+    //     while rejecting invalid tokens and blocking human annotation/review writes.
+    const badTokenRes = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/admin/users',
+      headers: { 'x-api-key': 'wrong-token-value-123456' },
+    });
+    expect(badTokenRes.statusCode).toBe(401);
+
+    const tokenMeRes = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/auth/me',
+      headers: { 'x-api-key': testAdminApiToken },
+    });
+    expect(tokenMeRes.statusCode).toBe(200);
+    expect(tokenMeRes.json().user.roles).toEqual(['admin', 'viewer']);
+
+    const tokenCreateUserRes = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/admin/users',
+      headers: { authorization: `Bearer ${testAdminApiToken}` },
+      payload: {
+        email: `svc-created-${uniqueSuffix}@dring.test`,
+        name: 'Service Created User',
+        password: 'service-created-pass-123',
+        roles: ['annotator', 'viewer'],
+      },
+    });
+    expect(tokenCreateUserRes.statusCode).toBe(201);
+
+    const tokenBenchRes = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/benchmark?matchId=${matchId}`,
+      headers: { 'x-api-key': testAdminApiToken },
+    });
+    expect(tokenBenchRes.statusCode).toBe(200);
+
+    const tokenAnnotateQueueRes = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/tickets/annotate',
+      headers: { 'x-api-key': testAdminApiToken },
+    });
+    expect(tokenAnnotateQueueRes.statusCode).toBe(200);
+
+    const tokenReviewQueueRes = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/tickets/review',
+      headers: { 'x-api-key': testAdminApiToken },
+    });
+    expect(tokenReviewQueueRes.statusCode).toBe(200);
+
+    const tokenClaimForbidden = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/tickets/${ticket2Id}/claim`,
+      headers: { 'x-api-key': testAdminApiToken },
+    });
+    expect(tokenClaimForbidden.statusCode).toBe(403);
+
+    const tokenReviewForbidden = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/reviews/tickets/${ticket2Id}`,
+      headers: { 'x-api-key': testAdminApiToken },
+      payload: { decision: 'approved', summaryComment: 'Should be blocked' },
+    });
+    expect(tokenReviewForbidden.statusCode).toBe(403);
   });
 });

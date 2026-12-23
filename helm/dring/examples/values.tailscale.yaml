@@ -13,6 +13,7 @@
 #         DATABASE_URL          postgresql://...
 #         JWT_SECRET            32+ random bytes (openssl rand -hex 32)
 #         ADMIN_PASSWORD        initial admin password (optional)
+#         ADMIN_API_TOKEN       32+ random bytes for 1-step API scripting (optional)
 #         S3_ACCESS_KEY_ID      object store access key
 #         S3_SECRET_ACCESS_KEY  object store secret key
 #
@@ -20,6 +21,7 @@
 #         --from-literal=DATABASE_URL='postgresql://dring:pw@pg:5432/dring' \
 #         --from-literal=JWT_SECRET="$(openssl rand -hex 32)" \
 #         --from-literal=ADMIN_PASSWORD='change-me-now' \
+#         --from-literal=ADMIN_API_TOKEN="$(openssl rand -hex 32)" \
 #         --from-literal=S3_ACCESS_KEY_ID='...' \
 #         --from-literal=S3_SECRET_ACCESS_KEY='...'
 #

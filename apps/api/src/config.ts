@@ -28,6 +28,10 @@ const EnvSchema = z.object({
     .string()
     .optional()
     .transform((v) => (v && v.length > 0 ? v : undefined)),
+  ADMIN_API_TOKEN: z
+    .string()
+    .optional()
+    .transform((v) => (v?.trim() ? v.trim() : undefined)),
   S3_ENDPOINT: z.string().url().default('http://localhost:9000'),
   S3_PUBLIC_ENDPOINT: z.string().url().optional(),
   S3_REGION: z.string().min(1).default('us-east-1'),
@@ -49,6 +53,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const parsed = EnvSchema.parse(env);
   if (parsed.NODE_ENV === 'production' && parsed.JWT_SECRET.includes('replace_with')) {
     throw new Error('JWT_SECRET must be set to a strong random value in production');
+  }
+  if (parsed.ADMIN_API_TOKEN && parsed.ADMIN_API_TOKEN.length < 16) {
+    throw new Error('ADMIN_API_TOKEN must be at least 16 characters long when configured');
   }
   return {
     ...parsed,

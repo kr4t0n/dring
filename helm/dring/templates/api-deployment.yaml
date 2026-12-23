@@ -106,6 +106,20 @@ spec:
                   name: {{ include "dring.generatedSecret.name" . }}
                   key: ADMIN_PASSWORD
             {{- end }}
+            {{- if .Values.auth.existingSecret }}
+            - name: ADMIN_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.auth.existingSecret }}
+                  key: {{ .Values.auth.existingSecretAdminApiTokenKey }}
+                  optional: true
+            {{- else if .Values.auth.adminApiToken }}
+            - name: ADMIN_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "dring.generatedSecret.name" . }}
+                  key: ADMIN_API_TOKEN
+            {{- end }}
             - name: S3_ENDPOINT
               value: {{ .Values.objectStore.endpoint | quote }}
             {{- if .Values.objectStore.publicEndpoint }}

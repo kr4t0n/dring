@@ -114,6 +114,7 @@ See `.env.example` for the complete list:
 - `API_PORT`, `API_HOST`, `CORS_ORIGIN`: Fastify API binding and CORS origin
 - `JWT_SECRET`, `SESSION_COOKIE_NAME`, `COOKIE_SECURE`, `COOKIE_SAME_SITE`: HTTP-only JWT cookie settings (`COOKIE_SAME_SITE=none` with `COOKIE_SECURE=true` for cross-site domains such as `*.ts.net`)
 - `ADMIN_EMAIL`, `ADMIN_PASSWORD`: Optional production bootstrap admin credentials (inserted only on first boot when `users` is empty in non-development mode)
+- `ADMIN_API_TOKEN`: Optional static admin service token (>= 16 chars) accepted via `X-API-Key` or `Authorization: Bearer` for programmatic `admin`/`viewer` API calls (`POST /api/admin/users`, `POST /api/admin/ingest`, `POST /api/admin/matches`, `GET /api/benchmark`, `GET /api/admin/analytics`); disabled when unset and blocked from human annotation/review write routes
 - `S3_ENDPOINT`: Internal S3 endpoint used by the API (`http://s3:9000` in Docker)
 - `S3_PUBLIC_ENDPOINT`: Browser-reachable S3 endpoint used when signing presigned GET URLs (`http://localhost:9000` in local Docker)
 - `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_FORCE_PATH_STYLE`, `S3_PRESIGN_TTL_SECONDS`: S3 credentials and presign config

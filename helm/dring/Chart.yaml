@@ -11,7 +11,7 @@ type: application
 
 # Chart version is independent of the app it ships. Bump this field to
 # publish a new release via `.github/workflows/helm-publish.yml`.
-version: 0.1.0
+version: 0.1.1
 
 # App version tracks the default Docker image tag pulled when image.tag
 # is left empty.

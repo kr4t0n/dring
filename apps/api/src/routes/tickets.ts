@@ -211,7 +211,12 @@ export function registerTicketRoutes(
       .where(
         and(
           eq(matches.status, 'active'),
-          or(eq(tickets.annotatorId, caller.id), and(isNull(tickets.annotatorId), eq(tickets.status, 'open'))),
+          caller.isServiceToken
+            ? and(isNull(tickets.annotatorId), eq(tickets.status, 'open'))
+            : or(
+                eq(tickets.annotatorId, caller.id),
+                and(isNull(tickets.annotatorId), eq(tickets.status, 'open')),
+              ),
         ),
       )
       .orderBy(desc(tickets.createdAt), asc(tickets.sequenceNumber));
@@ -287,6 +292,11 @@ export function registerTicketRoutes(
   app.post<{ Params: { id: string } }>('/api/tickets/:id/claim', async (request, reply) => {
     const caller = requireAnyRole(request, reply, ['annotator', 'admin']);
     if (!caller) return;
+    if (caller.isServiceToken) {
+      return reply
+        .code(403)
+        .send({ error: 'Service API tokens cannot perform human annotation actions' });
+    }
 
     const [ticket] = await db
       .select()
@@ -356,6 +366,11 @@ export function registerTicketRoutes(
     async (request, reply) => {
       const caller = requireAnyRole(request, reply, ['annotator', 'admin']);
       if (!caller) return;
+      if (caller.isServiceToken) {
+        return reply
+          .code(403)
+          .send({ error: 'Service API tokens cannot perform human annotation actions' });
+      }
 
       const parsed = SaveAnnotationRequestSchema.safeParse(request.body);
       if (!parsed.success) {
@@ -468,6 +483,11 @@ export function registerTicketRoutes(
   app.post<{ Params: { id: string } }>('/api/tickets/:id/submit', async (request, reply) => {
     const caller = requireAnyRole(request, reply, ['annotator', 'admin']);
     if (!caller) return;
+    if (caller.isServiceToken) {
+      return reply
+        .code(403)
+        .send({ error: 'Service API tokens cannot perform human annotation actions' });
+    }
 
     const [ticket] = await db
       .select()

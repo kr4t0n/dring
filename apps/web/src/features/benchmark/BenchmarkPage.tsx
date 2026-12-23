@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { Alert } from '../../components/nodex/alert/component';
-import { Badge } from '../../components/nodex/badge/component';
 import { Card, CardBody, CardSubtitle, CardTitle } from '../../components/nodex/card/component';
 import { EmptyState } from '../../components/nodex/empty-state/component';
 import { MatrixHeat } from '../../components/nodex/matrix-heat/component';
@@ -204,7 +203,7 @@ export function BenchmarkPage() {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead numeric>#</TableHead>
+                      <TableHead className="w-8">#</TableHead>
                       <TableHead>Model</TableHead>
                       <TableHead numeric>Elo</TableHead>
                       <TableHead numeric>95% CI</TableHead>
@@ -216,13 +215,8 @@ export function BenchmarkPage() {
                   <TableBody>
                     {data.leaderboard.map((row, idx) => (
                       <TableRow key={row.modelName} strong={idx === 0}>
-                        <TableCell numeric>{idx + 1}</TableCell>
-                        <TableCell>
-                          <div className="flex items-center gap-2">
-                            <span className="font-medium text-ink">{row.modelName}</span>
-                            {idx === 0 && <Badge variant="solid">Leader</Badge>}
-                          </div>
-                        </TableCell>
+                        <TableCell className="tabular-nums">{idx + 1}</TableCell>
+                        <TableCell className="font-medium text-ink">{row.modelName}</TableCell>
                         <TableCell numeric>
                           <span className="font-mono font-bold text-ink">
                             {Math.round(row.elo)}
@@ -401,7 +395,7 @@ export function BenchmarkPage() {
                     <Table>
                       <TableHeader>
                         <TableRow>
-                          <TableHead numeric>#</TableHead>
+                          <TableHead className="w-8">#</TableHead>
                           <TableHead>Model</TableHead>
                           <TableHead numeric>Win %</TableHead>
                           <TableHead numeric>N</TableHead>
@@ -410,7 +404,7 @@ export function BenchmarkPage() {
                       <TableBody>
                         {group.rankings.map((row, idx) => (
                           <TableRow key={`${group.domain}-${row.modelName}`} strong={idx === 0}>
-                            <TableCell numeric>{idx + 1}</TableCell>
+                            <TableCell className="tabular-nums">{idx + 1}</TableCell>
                             <TableCell className="font-medium text-ink">{row.modelName}</TableCell>
                             <TableCell numeric>
                               <span className="font-mono font-bold text-ink">

@@ -24,8 +24,8 @@ export function LoginPage() {
   const { login } = useAuth();
   const { t, tRole } = useI18n();
   const navigate = useNavigate();
-  const [email, setEmail] = useState('annotator1@dring.local');
-  const [password, setPassword] = useState('dring-dev-pass');
+  const [email, setEmail] = useState(import.meta.env.DEV ? 'annotator1@dring.local' : '');
+  const [password, setPassword] = useState(import.meta.env.DEV ? 'dring-dev-pass' : '');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 

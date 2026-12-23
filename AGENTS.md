@@ -1,0 +1,66 @@
+# AGENTS.md — dring Architecture & Contributor Guide
+
+This file is the single source of truth for understanding `dring` (Design Arena) at an architectural level. Keep it updated whenever architecture, schema, or design conventions change.
+
+## 1. System Overview & Architecture
+
+`dring` is a pnpm TypeScript monorepo with three workspaces:
+
+- `packages/shared` (`@dring/shared`): Canonical Zod schemas, TypeScript domain types, rubric definitions, and API request/response contracts shared across backend and frontend.
+- `apps/api` (`@dring/api`): Fastify + TypeScript REST API, Drizzle ORM over PostgreSQL, AWS SDK v3 S3/MinIO presigning & verification, match/ticket splitter, statistical benchmark & agreement analytics, and ingestion/seeding CLIs.
+- `apps/web` (`@dring/web`): Vite + React 19 + TypeScript + Tailwind CSS SPA styled strictly with the `nodex` `Mono Editorial` design language.
+
+### Key Design Decisions & Trade-offs
+
+1. **Vite SPA + Dedicated Node/TS API (instead of Next.js)**:
+   - `dring` is a stateful internal evaluation workbench with no SEO/SSR requirements.
+   - Separating the API cleanly isolates S3 presigning, batch ingestion, ticket-splitting algorithms, statistical inference (Bradley-Terry/Elo, kappa/alpha), and future async LLM-as-a-judge workers.
+2. **Canonical Pair (`match_pairs`) vs. Assigned Presentation (`ticket_items`)**:
+   - `match_pairs` stores canonical pairs `(artifact_a_id, artifact_b_id)` with `artifact_a_id < artifact_b_id` inside a `match`.
+   - `ticket_items` links a `ticket` to a `match_pair` with an explicit `display_order` (`'AB'` | `'BA'`) and `is_consistency_check` flag.
+   - This separation allows cross-annotator overlap, balanced AB/BA position swapping, and hidden intra-annotator consistency checks without duplicating artifacts.
+3. **Dual Orientation Storage on `annotations`**:
+   - Every annotation stores **both** `raw_*` (Left/Right as seen on screen) and `canonical_*` (A/B mapped via `display_order`).
+   - Position-bias analytics query `raw_*`; model benchmarks and inter-annotator agreement query `canonical_*`.
+4. **Strict Review Separation (No Override)**:
+   - Reviewers can only `approved` or `rejected` a ticket revision with structured item-level feedback.
+   - Rejected tickets return to the original annotator and increment `ticket.revision` upon resubmission, preserving full annotation audit history.
+   - Only the latest `approved` revision of each ticket feeds into the official Viewer benchmark leaderboard.
+5. **Server-Enforced Blindness**:
+   - Annotator and Reviewer endpoints serialize strictly blinded DTOs (`leftArtifact`, `rightArtifact`) that omit `modelId`, `modelName`, `trial`, and canonical `artifact_a/b` identity. Never return raw artifact DB rows to annotation/review routes.
+6. **Extensibility for Future Categories & LLM-as-a-Judge**:
+   - `artifacts.preview_manifest` (JSONB) stores category-specific rendering payloads (for `slides`, ordered slide screenshot S3 keys and dimensions).
+   - `apps/web/src/components/slide-viewer/` sits behind an artifact category renderer registry so `sheet` and `html` renderers can be added cleanly in Phase 2.
+   - Future `judge_runs` / `judge_annotations` will share the same canonical choice and rubric dimension format so Human-vs-Judge agreement reuses `apps/api/src/services/analytics.ts`.
+
+## 2. Design System — `nodex` (`Mono Editorial`)
+
+`apps/web` uses the `mono-editorial` design language managed via `nodex` (`apps/web/nodex.json`).
+
+- **Read `apps/web/docs/DESIGN.md` before modifying UI.**
+- Canonical CSS tokens live in `apps/web/src/styles/nodex-tokens.css` (imported once in `apps/web/src/main.tsx`).
+- `apps/web/tailwind.config.ts` maps semantic Tailwind utilities (`bg-paper`, `text-ink`, `text-muted`, `border-grid`, `rounded-card`, `rounded-pill`) directly to `var(--nx-*)`.
+- **Never hardcode literal colors (hex/rgb/hsl), colored status accents, heavy shadows, or decorative gradients.** All UI states (selected, approved, rejected, flagged) remain strictly monochrome via ink/paper inversion, hairline rules (`0.7px`–`1.1px`), weight, and explicit wording.
+- Installed `nodex` UI primitives and `mono-editorial/*` Recharts components live in `apps/web/src/components/nodex/`. Reuse and compose them before writing custom controls.
+- Always run `pnpm lint:nodex` (`nodex lint apps/web/src --design mono-editorial`) alongside `pnpm lint` and `pnpm typecheck`.
+
+## 3. Coding Conventions & Quality Gates
+
+- TypeScript strict mode (`noUncheckedIndexedAccess: true`) across all packages.
+- Validate all external API inputs and CLI manifests with Zod schemas from `@dring/shared`.
+- Never log secrets, passwords, JWTs, or S3 secret keys.
+- Use Conventional Commits (`feat(scope): ...`, `fix(scope): ...`, `chore(scope): ...`) and review staged files before committing.
+- Local dev and integration testing run via Docker (`docker compose up --build` and `pnpm docker:test`).
+
+## 4. Known Gotchas & Non-Obvious Behaviors
+
+- **Docker S3 Dual Endpoints (`S3_ENDPOINT` vs `S3_PUBLIC_ENDPOINT`)**: Inside Docker, the API communicates with MinIO at `http://minio:9000`, whereas the browser loads presigned slide image URLs from `http://localhost:9000`. `apps/api/src/services/s3.ts` maintains separate S3 clients for internal operations (`HeadObject`/`PutObject`) and browser presigned GET URL generation so AWS Signature V4 host headers match the browser's URL.
+- **Canonical Choice Mapping (`AB` vs `BA`)**: When `display_order === 'BA'`, `raw_overall_choice = 'left'` maps to `canonical_overall_choice = 'B'`, `'right'` maps to `'A'`, and relative dimension scores in `[-2, +2]` negate (`canonical = -raw`) because `-2` means "Left much better" (`A` in `AB`, `B` in `BA`).
+- **Conflict-of-Interest Constraints**: The API forbids assigning an annotator two tickets from the same match that share non-consistency-check `match_pair_id`s, and forbids a reviewer from reviewing a ticket they annotated.
+- **Shared Package Build**: When running outside Vite, rebuild `@dring/shared` (`pnpm --filter @dring/shared build`) after modifying shared schemas so `apps/api` picks up updated compiled types and exports.
+
+## 5. Planned Improvements (Phase 2+)
+
+- Category renderer plugins for `sheet` and `html` artifacts.
+- Automated LLM-as-a-judge runner (`judge_runs`, `judge_annotations`) with dual `AB`/`BA` passes and Human-vs-Judge agreement metrics.
+- Pluggable OAuth/OIDC SSO provider behind the auth adapter.

@@ -1,0 +1,31 @@
+{
+  "name": "dring",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Design Arena for blind pairwise human evaluation of model-generated design artifacts",
+  "packageManager": "pnpm@10.7.0",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "dev:api": "pnpm --filter @dring/api dev",
+    "dev:web": "pnpm --filter @dring/web dev",
+    "build": "pnpm --filter @dring/shared build && pnpm --filter @dring/api build && pnpm --filter @dring/web build",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "pnpm --filter @dring/api lint && pnpm --filter @dring/web lint",
+    "lint:nodex": "cd apps/web && nodex lint $(find src -type f \\( -name '*.ts' -o -name '*.tsx' -o -name '*.css' \\) ! -path 'src/styles/nodex-tokens.css') --design mono-editorial",
+    "test": "pnpm --filter @dring/shared test && pnpm --filter @dring/api test && pnpm --filter @dring/web test",
+    "db:generate": "pnpm --filter @dring/api db:generate",
+    "db:migrate": "pnpm --filter @dring/api db:migrate",
+    "db:seed": "pnpm --filter @dring/api db:seed",
+    "ingest": "pnpm --filter @dring/api ingest",
+    "docker:up": "docker compose up --build",
+    "docker:down": "docker compose down",
+    "docker:test": "docker compose -f docker-compose.test.yml up --build --abort-on-container-exit --exit-code-from test-runner && docker compose -f docker-compose.test.yml down -v"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  }
+}

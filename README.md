@@ -1,0 +1,112 @@
+# dring — Design Arena
+
+`dring` (Design Ring) is an internal blind pairwise evaluation arena for comparing model-generated design artifacts across different models or repeated trials of the same model. Phase 1 focuses on **slides** (pre-rendered slide screenshots paired with preserved source files in S3), with an extensible data model and renderer registry prepared for **sheets**, **HTML**, and future **LLM-as-a-judge** evaluations.
+
+## Key Capabilities
+
+- **Blind Pairwise Evaluation**: Randomized Left/Right (`AB` / `BA`) ordering with zero model metadata leaked to annotators or reviewers.
+- **Match-to-Ticket Splitting**: Partitions canonical `match_pairs` into overlapped, position-swapped `tickets` with optional intra-annotator consistency checks.
+- **Multi-Dimensional Rubric**: Configurable per-dimension comparative rubric (default slides rubric: Visual Aesthetics, Layout & Hierarchy, Content Fidelity, Coherence & Flow) plus overall preference (`Left`, `Right`, `Tie`, `Both Bad`) and rationale notes.
+- **Review Loop (Approve / Reject)**: Reviewers inspect submitted tickets in blind orientation and approve or reject with item-level feedback (no label overrides; rejections increment ticket revision for re-annotation).
+- **Viewer Benchmarks & Gallery**: Bradley-Terry/Elo leaderboard with 95% bootstrap confidence intervals, pairwise win-rate matrix, domain/dimension breakdowns, and slide gallery with source file download.
+- **Admin Quality & Consistency Analytics**: Inter-annotator agreement (raw agreement, Cohen's kappa, Fleiss' kappa, Krippendorff's alpha), intra-annotator swap consistency, Left/Right position-bias audits, and labeling duration analytics.
+- **Mono Editorial Design System**: Built on `nodex` (`mono-editorial`) monochrome warm-paper tokens (`#F0EFEB` paper, `#1C1C1A` ink) so evaluated slide decks carry 100% of the visual color without UI color-cast bias.
+
+## Prerequisites
+
+- **Docker & Docker Compose** (recommended for all local development and integration testing)
+- **Node.js >= 20** and **pnpm 10.7+** (for running local scripts, typecheck, and linting)
+- **nodex CLI** (for managing Mono Editorial tokens/components and running `nodex lint`)
+
+## Quick Start (Docker — Recommended)
+
+1. Copy environment variables:
+
+```bash
+cp .env.example .env
+```
+
+2. Start PostgreSQL, MinIO (S3), API, and Web dev servers:
+
+```bash
+docker compose up --build
+```
+
+3. Run database migrations and seed sample slide decks (in another terminal):
+
+```bash
+docker compose exec api pnpm --filter @dring/api db:migrate
+docker compose exec api pnpm --filter @dring/api db:seed
+```
+
+4. Open the app:
+   - Web UI: `http://localhost:5173`
+   - API Health: `http://localhost:4000/health`
+   - MinIO Console: `http://localhost:9001`
+
+### Seeded Local Accounts (dev only)
+
+All seeded accounts share the local dev password `dring-dev-pass`:
+
+- `admin@dring.local` (`admin`, `viewer`, `reviewer`, `annotator`)
+- `annotator1@dring.local` (`annotator`, `viewer`)
+- `annotator2@dring.local` (`annotator`, `viewer`)
+- `reviewer1@dring.local` (`reviewer`, `viewer`)
+- `viewer1@dring.local` (`viewer`)
+
+## Running Tests & Quality Checks
+
+### Full Dockerized Test Suite (isolated Postgres + MinIO)
+
+```bash
+pnpm docker:test
+```
+
+### Local Typecheck, Lint, Design Lint, and Unit Tests
+
+```bash
+pnpm install
+pnpm --filter @dring/shared build
+pnpm typecheck
+pnpm lint
+pnpm lint:nodex
+pnpm test
+```
+
+## Data Ingestion CLI
+
+Register tasks, prompts, models, and pre-rendered slide artifacts from an S3 manifest JSON file:
+
+```bash
+docker compose exec api pnpm --filter @dring/api ingest --file /path/to/manifest.json
+```
+
+Pass `--skip-s3-check` only when importing metadata against an offline S3 fixture.
+
+## Environment Variables
+
+See `.env.example` for the complete list:
+
+- `DATABASE_URL`: PostgreSQL connection string
+- `API_PORT`, `API_HOST`, `CORS_ORIGIN`: Fastify API binding and CORS origin
+- `JWT_SECRET`, `SESSION_COOKIE_NAME`, `COOKIE_SECURE`: HTTP-only JWT cookie settings
+- `S3_ENDPOINT`: Internal S3/MinIO endpoint used by the API (`http://minio:9000` in Docker)
+- `S3_PUBLIC_ENDPOINT`: Browser-reachable S3 endpoint used when signing presigned GET URLs (`http://localhost:9000` in local Docker)
+- `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_FORCE_PATH_STYLE`, `S3_PRESIGN_TTL_SECONDS`: S3 credentials and presign config
+- `VITE_API_BASE_URL`: API base URL consumed by the Vite SPA
+
+## Project Structure
+
+```text
+dring/
+├── apps/
+│   ├── api/                 # Fastify TypeScript API, Drizzle ORM, S3 service, analytics, CLI tools
+│   └── web/                 # Vite React SPA, nodex Mono Editorial tokens & components, role workspaces
+├── packages/
+│   └── shared/              # Shared Zod schemas, domain enums, rubric definitions, DTO types
+├── docker-compose.yml       # Local dev stack (Postgres, MinIO, API, Web)
+├── docker-compose.test.yml  # Isolated ephemeral Docker integration test stack
+├── .github/workflows/ci.yml # GitHub Actions CI pipeline
+├── AGENTS.md                # Architecture & contributor guidance for AI agents
+└── README.md
+```

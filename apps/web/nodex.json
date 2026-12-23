@@ -1,0 +1,9 @@
+{
+  "language": "mono-editorial",
+  "registry": "https://nodex.kubitnodes.com",
+  "paths": {
+    "components": "src/components/nodex",
+    "tokens": "src/styles/nodex-tokens.css",
+    "design": "docs/DESIGN.md"
+  }
+}

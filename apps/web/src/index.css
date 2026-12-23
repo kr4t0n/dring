@@ -1,0 +1,14 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    background-color: var(--nx-bg);
+    color: var(--nx-ink);
+    font-family: var(--nx-font-sans);
+    font-size: var(--nx-type-body-size);
+    line-height: var(--nx-type-body-lineHeight);
+  }
+}

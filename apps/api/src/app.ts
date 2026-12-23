@@ -1,0 +1,49 @@
+import cors from '@fastify/cors';
+import Fastify, { type FastifyInstance } from 'fastify';
+import { type AppConfig, loadConfig } from './config.js';
+import { type DbConnection, createDbConnection } from './db/index.js';
+import { registerAuthPlugin } from './plugins/auth.js';
+import { registerAuthRoutes } from './routes/auth.js';
+import { registerUserRoutes } from './routes/users.js';
+import { type S3Service, createS3Service } from './services/s3.js';
+
+export interface AppContext {
+  app: FastifyInstance;
+  config: AppConfig;
+  dbConn: DbConnection;
+  s3: S3Service;
+}
+
+export async function buildApp(options?: {
+  config?: AppConfig;
+  logger?: boolean;
+}): Promise<AppContext> {
+  const config = options?.config ?? loadConfig();
+  const dbConn = createDbConnection(config.DATABASE_URL);
+  const s3 = createS3Service(config);
+
+  const app = Fastify({
+    logger: options?.logger ?? config.NODE_ENV !== 'test',
+  });
+
+  await app.register(cors, {
+    origin: config.CORS_ORIGIN.split(',').map((o) => o.trim()),
+    credentials: true,
+  });
+
+  await registerAuthPlugin(app, config, dbConn.db);
+
+  app.get('/health', async () => ({
+    status: 'ok',
+    service: 'dring-api',
+  }));
+
+  registerAuthRoutes(app, config, dbConn.db);
+  registerUserRoutes(app, dbConn.db);
+
+  app.addHook('onClose', async () => {
+    await dbConn.close();
+  });
+
+  return { app, config, dbConn, s3 };
+}

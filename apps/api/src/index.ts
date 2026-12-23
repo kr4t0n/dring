@@ -1,21 +1,13 @@
-import Fastify from 'fastify';
+import { buildApp } from './app.js';
 
-export function buildServer() {
-  const app = Fastify({ logger: true });
-
-  app.get('/health', async () => ({ status: 'ok', service: 'dring-api' }));
-
-  return app;
-}
-
-const isMain = process.argv[1]?.endsWith('index.ts') || process.argv[1]?.endsWith('index.js');
-
-if (isMain) {
-  const port = Number(process.env.API_PORT ?? 4000);
-  const host = process.env.API_HOST ?? '0.0.0.0';
-  const app = buildServer();
-  app.listen({ port, host }).catch((err) => {
+async function main() {
+  const { app, config } = await buildApp();
+  try {
+    await app.listen({ port: config.API_PORT, host: config.API_HOST });
+  } catch (err) {
     app.log.error(err);
     process.exit(1);
-  });
+  }
 }
+
+void main();

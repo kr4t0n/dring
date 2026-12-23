@@ -36,7 +36,6 @@ export function GalleryPage() {
   const [dataset, setDataset] = useState('');
   const [domain, setDomain] = useState('');
   const [modelId, setModelId] = useState('');
-  const [taskId, setTaskId] = useState('');
   const [page, setPage] = useState(0);
   const [inspectArtifact, setInspectArtifact] = useState<GalleryArtifactDto | null>(null);
   const [inspectSlideIdx, setInspectSlideIdx] = useState(0);
@@ -49,13 +48,12 @@ export function GalleryPage() {
   });
 
   const artifactsQuery = useQuery({
-    queryKey: ['gallery-artifacts', dataset, domain, modelId, taskId, page],
+    queryKey: ['gallery-artifacts', dataset, domain, modelId, page],
     queryFn: () => {
       const params = new URLSearchParams();
       if (dataset) params.set('dataset', dataset);
       if (domain) params.set('domain', domain);
       if (modelId) params.set('modelId', modelId);
-      if (taskId) params.set('taskId', taskId);
       params.set('limit', String(PAGE_SIZE));
       params.set('offset', String(page * PAGE_SIZE));
       return apiRequest<{
@@ -70,12 +68,6 @@ export function GalleryPage() {
   const artifacts = artifactsQuery.data?.artifacts ?? [];
   const totalArtifacts = artifactsQuery.data?.total ?? artifacts.length;
   const totalPages = Math.max(1, Math.ceil(totalArtifacts / PAGE_SIZE));
-
-  const visibleTasks = (filtersQuery.data?.tasks ?? []).filter((tk) => {
-    if (dataset && tk.dataset !== dataset) return false;
-    if (domain && tk.domain !== domain) return false;
-    return true;
-  });
 
   function toggleCompare(artifact: GalleryArtifactDto) {
     setCompareArtifacts((prev) => {
@@ -106,7 +98,6 @@ export function GalleryPage() {
               value={dataset}
               onChange={(e) => {
                 setDataset(e.target.value);
-                setTaskId('');
                 setPage(0);
               }}
               autoWidth
@@ -125,7 +116,6 @@ export function GalleryPage() {
             value={domain}
             onChange={(e) => {
               setDomain(e.target.value);
-              setTaskId('');
               setPage(0);
             }}
             autoWidth
@@ -151,23 +141,6 @@ export function GalleryPage() {
             {(filtersQuery.data?.models ?? []).map((m) => (
               <option key={m.id} value={m.id}>
                 {m.name}
-              </option>
-            ))}
-          </Select>
-
-          <Select
-            label={t('common.task')}
-            value={taskId}
-            onChange={(e) => {
-              setTaskId(e.target.value);
-              setPage(0);
-            }}
-            autoWidth
-          >
-            <option value="">{t('common.allTasks')}</option>
-            {visibleTasks.map((tk) => (
-              <option key={tk.id} value={tk.id}>
-                {tk.title}
               </option>
             ))}
           </Select>
@@ -226,7 +199,10 @@ export function GalleryPage() {
                 artifact.preview.kind === 'slides' ? artifact.preview.slideCount : 0;
 
               return (
-                <Card key={artifact.id} className={selectedForCompare ? 'border-ink' : ''}>
+                <Card
+                  key={artifact.id}
+                  className={selectedForCompare ? 'h-full border-ink' : 'h-full'}
+                >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[9.5px] font-medium uppercase tracking-[0.12em] text-muted">
                       {artifact.domain} · {t('common.trial', { trial: artifact.trial })}
@@ -237,10 +213,17 @@ export function GalleryPage() {
                         : t('gallery.slideCountMany', { count: slideCount })}
                     </Badge>
                   </div>
-                  <CardTitle className="mt-1">{artifact.model.name}</CardTitle>
-                  <CardSubtitle>{artifact.task.title}</CardSubtitle>
+                  <CardTitle className="mt-1 truncate" title={artifact.model.name}>
+                    {artifact.model.name}
+                  </CardTitle>
+                  <CardSubtitle
+                    className="line-clamp-2 min-h-[3em]"
+                    title={artifact.task.title}
+                  >
+                    {artifact.task.title}
+                  </CardSubtitle>
 
-                  <CardBody className="mt-3 space-y-3">
+                  <CardBody className="mt-3 flex flex-1 flex-col gap-3">
                     <button
                       type="button"
                       onClick={() => {
@@ -267,11 +250,11 @@ export function GalleryPage() {
                       )}
                     </button>
 
-                    <p className="line-clamp-2 text-[11px] text-muted">
+                    <p className="line-clamp-2 text-[11px] leading-[1.65] text-muted">
                       {artifact.prompt.promptText}
                     </p>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-grid pt-3">
+                    <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-grid pt-3">
                       <div className="flex items-center gap-1.5">
                         <Button
                           variant="outline"

@@ -1,0 +1,102 @@
+import { z } from 'zod';
+import {
+  ArtifactCategorySchema,
+  MatchTypeSchema,
+  RawOverallChoiceSchema,
+  ReviewDecisionSchema,
+  UserRoleSchema,
+} from './enums.js';
+import { DimensionScoresSchema } from './rubric.js';
+
+export const LoginRequestSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(6).max(200),
+});
+export type LoginRequest = z.infer<typeof LoginRequestSchema>;
+
+export const CreateUserRequestSchema = z.object({
+  email: z.string().email(),
+  name: z.string().min(1).max(120),
+  password: z.string().min(8).max(200),
+  roles: z.array(UserRoleSchema).min(1),
+});
+export type CreateUserRequest = z.infer<typeof CreateUserRequestSchema>;
+
+export const UpdateUserRolesRequestSchema = z.object({
+  roles: z.array(UserRoleSchema).min(1),
+  isActive: z.boolean().optional(),
+});
+export type UpdateUserRolesRequest = z.infer<typeof UpdateUserRolesRequestSchema>;
+
+export const SplitConfigSchema = z.object({
+  ticketSize: z.number().int().min(1).max(200).default(10),
+  overlapCount: z.number().int().min(1).max(10).default(2),
+  positionSwapRatio: z.number().min(0).max(1).default(0.5),
+  intraRepeatRatio: z.number().min(0).max(0.5).default(0.1),
+  seed: z.number().int().optional(),
+});
+export type SplitConfig = z.infer<typeof SplitConfigSchema>;
+
+export const CreateMatchRequestSchema = z.object({
+  name: z.string().min(1).max(160),
+  description: z.string().max(1000).default(''),
+  category: ArtifactCategorySchema.default('slides'),
+  matchType: MatchTypeSchema.default('multi_model_pool'),
+  rubricTemplateId: z.string().uuid().optional(),
+  domains: z.array(z.string().min(1)).optional(),
+  modelIds: z.array(z.string().uuid()).optional(),
+  taskIds: z.array(z.string().uuid()).optional(),
+  includeSameModelTrials: z.boolean().default(false),
+  maxPairs: z.number().int().positive().max(5000).optional(),
+  splitConfig: SplitConfigSchema.default({}),
+  generateTicketsNow: z.boolean().default(true),
+});
+export type CreateMatchRequest = z.infer<typeof CreateMatchRequestSchema>;
+
+export const AssignTicketRequestSchema = z.object({
+  annotatorId: z.string().uuid().nullable().optional(),
+  reviewerId: z.string().uuid().nullable().optional(),
+});
+export type AssignTicketRequest = z.infer<typeof AssignTicketRequestSchema>;
+
+export const SaveAnnotationRequestSchema = z.object({
+  rawOverallChoice: RawOverallChoiceSchema,
+  rawDimensionScores: DimensionScoresSchema,
+  note: z.string().max(4000).default(''),
+  timeSpentMs: z.number().int().nonnegative().max(86_400_000).default(0),
+  isDraft: z.boolean().default(true),
+});
+export type SaveAnnotationRequest = z.infer<typeof SaveAnnotationRequestSchema>;
+
+export const ReviewItemFeedbackSchema = z.object({
+  flagged: z.boolean().default(true),
+  comment: z.string().min(1).max(1000),
+});
+export type ReviewItemFeedback = z.infer<typeof ReviewItemFeedbackSchema>;
+
+export const SubmitReviewRequestSchema = z
+  .object({
+    decision: ReviewDecisionSchema,
+    summaryComment: z.string().max(2000).default(''),
+    itemFeedback: z.record(z.string().uuid(), ReviewItemFeedbackSchema).default({}),
+  })
+  .superRefine((data, ctx) => {
+    if (data.decision === 'rejected' && data.summaryComment.trim().length < 3) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Rejection requires a summary comment explaining what needs revision.',
+        path: ['summaryComment'],
+      });
+    }
+  });
+export type SubmitReviewRequest = z.infer<typeof SubmitReviewRequestSchema>;
+
+export const AnalyticsFilterQuerySchema = z.object({
+  domain: z.string().optional(),
+  matchId: z.string().uuid().optional(),
+  dimension: z.string().optional(),
+  includeUnapproved: z.coerce.boolean().default(false),
+  from: z.string().datetime().optional(),
+  to: z.string().datetime().optional(),
+});
+export type AnalyticsFilterQuery = z.infer<typeof AnalyticsFilterQuerySchema>;

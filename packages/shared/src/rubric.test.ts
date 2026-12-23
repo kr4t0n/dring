@@ -1,0 +1,82 @@
+import { describe, expect, it } from 'vitest';
+import {
+  IngestionManifestSchema,
+  SubmitReviewRequestSchema,
+  mapCanonicalToRawChoice,
+  mapRawToCanonicalChoice,
+  mapRawToCanonicalDimensions,
+} from './index.js';
+
+describe('rubric orientation mapping', () => {
+  it('maps AB display order without inversion', () => {
+    expect(mapRawToCanonicalChoice('left', 'AB')).toBe('A');
+    expect(mapRawToCanonicalChoice('right', 'AB')).toBe('B');
+    expect(mapRawToCanonicalChoice('tie', 'AB')).toBe('tie');
+    expect(mapRawToCanonicalChoice('both_bad', 'AB')).toBe('both_bad');
+
+    expect(
+      mapRawToCanonicalDimensions({ visual_aesthetics: -2, layout_hierarchy: 1, content_fidelity: 0 }, 'AB'),
+    ).toEqual({ visual_aesthetics: -2, layout_hierarchy: 1, content_fidelity: 0 });
+  });
+
+  it('inverts left/right choices and dimension signs for BA display order', () => {
+    expect(mapRawToCanonicalChoice('left', 'BA')).toBe('B');
+    expect(mapRawToCanonicalChoice('right', 'BA')).toBe('A');
+    expect(mapRawToCanonicalChoice('tie', 'BA')).toBe('tie');
+    expect(mapRawToCanonicalChoice('both_bad', 'BA')).toBe('both_bad');
+
+    const canonical = mapRawToCanonicalDimensions(
+      { visual_aesthetics: -2, layout_hierarchy: 1, content_fidelity: 0 },
+      'BA',
+    );
+    expect(canonical).toEqual({ visual_aesthetics: 2, layout_hierarchy: -1, content_fidelity: 0 });
+    expect(Object.is(canonical.content_fidelity, -0)).toBe(false);
+  });
+
+  it('round-trips canonical <-> raw choices for both display orders', () => {
+    for (const order of ['AB', 'BA'] as const) {
+      for (const raw of ['left', 'right', 'tie', 'both_bad'] as const) {
+        const canonical = mapRawToCanonicalChoice(raw, order);
+        expect(mapCanonicalToRawChoice(canonical, order)).toBe(raw);
+      }
+    }
+  });
+});
+
+describe('contracts validation', () => {
+  it('rejects a review rejection without a summary comment', () => {
+    const parsed = SubmitReviewRequestSchema.safeParse({
+      decision: 'rejected',
+      summaryComment: ' ',
+    });
+    expect(parsed.success).toBe(false);
+  });
+
+  it('validates a complete slides ingestion manifest', () => {
+    const parsed = IngestionManifestSchema.safeParse({
+      models: [{ name: 'model-alpha', provider: 'acme', version: 'v1' }],
+      tasks: [{ externalKey: 'mkt-q3-launch', category: 'slides', domain: 'marketing', title: 'Q3 Launch' }],
+      prompts: [{ taskExternalKey: 'mkt-q3-launch', version: 1, promptText: 'Create a 5-slide launch deck.' }],
+      artifacts: [
+        {
+          uuid: '11111111-1111-4111-8111-111111111111',
+          category: 'slides',
+          domain: 'marketing',
+          taskExternalKey: 'mkt-q3-launch',
+          promptVersion: 1,
+          modelName: 'model-alpha',
+          trial: 1,
+          timestamp: '2026-12-23T03:00:00.000Z',
+          sourceS3Key: 'sources/11111111.pptx',
+          previewManifest: {
+            kind: 'slides',
+            slideCount: 1,
+            aspectRatio: '16:9',
+            slides: [{ index: 0, imageS3Key: 'previews/11111111/slide-0.png', width: 1280, height: 720 }],
+          },
+        },
+      ],
+    });
+    expect(parsed.success).toBe(true);
+  });
+});

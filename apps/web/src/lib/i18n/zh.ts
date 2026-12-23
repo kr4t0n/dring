@@ -3,7 +3,7 @@ import type { TranslationKey } from './en';
 export const zh: Record<TranslationKey, string> = {
   // App & Shell
   'app.documentTitle': 'dring — 设计评测竞技场',
-  'app.subtitle': '设计评测 · 幻灯片',
+  'app.subtitle': '设计评测',
   'app.loadingSession': '正在加载会话...',
   'app.roleAccessRequiredTitle': '需要对应角色权限',
   'app.roleAccessRequiredBody': '当前账号未拥有此工作区所需的角色权限（{roles}）。',

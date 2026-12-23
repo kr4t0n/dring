@@ -14,6 +14,10 @@ import { ingestManifest } from '../services/ingest.js';
 import { TerminalProgressBar } from '../services/progress-bar.js';
 import { createS3Service } from '../services/s3.js';
 
+function resolveUserPath(targetPath: string): string {
+  return path.resolve(process.env.INIT_CWD || process.cwd(), targetPath);
+}
+
 function getArgValue(args: string[], flag: string): string | undefined {
   const idx = args.indexOf(flag);
   return idx >= 0 ? args[idx + 1] : undefined;
@@ -120,7 +124,7 @@ async function runUploadCommand(args: string[]): Promise<void> {
     process.exit(inputArg ? 0 : 1);
   }
 
-  const inputPath = path.resolve(process.cwd(), inputArg);
+  const inputPath = resolveUserPath(inputArg);
   const batchSize = getIntArg(args, '--batch-size') ?? 100;
   const concurrency = getIntArg(args, '--concurrency') ?? 16;
   const retries = getIntArg(args, '--retries', true) ?? 3;
@@ -130,7 +134,7 @@ async function runUploadCommand(args: string[]): Promise<void> {
   const skipIfExists = !args.includes('--no-skip-existing');
   const verifyS3OnIngest = args.includes('--verify-s3');
   const archiveArg = getArgValue(args, '--archive');
-  const archivePathOverride = archiveArg ? path.resolve(process.cwd(), archiveArg) : undefined;
+  const archivePathOverride = archiveArg ? resolveUserPath(archiveArg) : undefined;
 
   const bundle = await resolveBundleInput(inputPath);
   const progress = new TerminalProgressBar({
@@ -230,10 +234,10 @@ async function runValidateCommand(args: string[]): Promise<void> {
     process.exit(inputArg ? 0 : 1);
   }
 
-  const inputPath = path.resolve(process.cwd(), inputArg);
+  const inputPath = resolveUserPath(inputArg);
   const checkFiles = args.includes('--check-files');
   const archiveArg = getArgValue(args, '--archive');
-  const archivePathOverride = archiveArg ? path.resolve(process.cwd(), archiveArg) : undefined;
+  const archivePathOverride = archiveArg ? resolveUserPath(archiveArg) : undefined;
 
   const summary = await validateBundle(inputPath, { checkFiles, archivePathOverride });
   console.log(JSON.stringify(summary, null, 2));
@@ -251,7 +255,7 @@ async function runIngestCommand(args: string[]): Promise<void> {
     process.exit(fileArg ? 0 : 1);
   }
 
-  const absolutePath = path.resolve(process.cwd(), fileArg);
+  const absolutePath = resolveUserPath(fileArg);
   const rawJson = await readFile(absolutePath, 'utf8');
   const parsed: unknown = JSON.parse(rawJson);
   const skipS3Check = args.includes('--skip-s3-check');

@@ -73,7 +73,9 @@ pnpm lint:nodex
 pnpm test
 ```
 
-## Data Ingestion CLI
+## Data Ingestion CLIs
+
+### S3 Manifest JSON
 
 Register tasks, prompts, models, and pre-rendered slide artifacts from an S3 manifest JSON file:
 
@@ -82,6 +84,26 @@ docker compose exec api pnpm --filter @dring/api ingest --file /path/to/manifest
 ```
 
 Pass `--skip-s3-check` only when importing metadata against an offline S3 fixture.
+
+### Streaming Lark Rollout Tarball Importer (`.tar.gz`)
+
+Import real rollout archives (`metadata.jsonl` + `rollouts/<id>/screenshots/page_0001.jpg`) directly without extracting the full tarball to disk. Streams only selected JPEGs, verifies SHA-256 checksums, parses actual JPEG dimensions, skips already-uploaded S3 keys, and upserts idempotently via `ingestManifest`:
+
+```bash
+# Dry-run selection across all categories (keeps all repeats per package)
+set -a && source .env && set +a
+pnpm --filter @dring/api import:lark-tarball \
+  --file /path/to/lark-slides-single-480422013.tar.gz \
+  --per-category 3 \
+  --dry-run
+
+# Import dev subset into local Postgres + RustFS S3
+pnpm --filter @dring/api import:lark-tarball \
+  --file /path/to/lark-slides-single-480422013.tar.gz \
+  --per-category 3
+```
+
+Supported flags: `--per-category <N>`, `--limit-packages <N>`, `--categories <a,b>`, `--packages <id1,id2>`, `--model-label <name>`, `--include-unmatched`, `--concurrency <N>`, `--dry-run`.
 
 ## Environment Variables
 

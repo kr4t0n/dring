@@ -67,6 +67,9 @@ export function registerMatchRoutes(app: FastifyInstance, db: DbClient): void {
 
     const input = parsed.data;
     const conditions = [eq(artifacts.category, input.category), eq(artifacts.status, 'ready')];
+    if (input.datasets && input.datasets.length > 0) {
+      conditions.push(inArray(artifacts.dataset, input.datasets));
+    }
     if (input.domains && input.domains.length > 0) {
       conditions.push(inArray(artifacts.domain, input.domains));
     }
@@ -136,6 +139,9 @@ export function registerMatchRoutes(app: FastifyInstance, db: DbClient): void {
     }
 
     const conditions = [eq(artifacts.category, input.category), eq(artifacts.status, 'ready')];
+    if (input.datasets && input.datasets.length > 0) {
+      conditions.push(inArray(artifacts.dataset, input.datasets));
+    }
     if (input.domains && input.domains.length > 0) {
       conditions.push(inArray(artifacts.domain, input.domains));
     }

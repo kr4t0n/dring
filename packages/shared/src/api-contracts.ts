@@ -43,6 +43,7 @@ export const CreateMatchRequestSchema = z.object({
   category: ArtifactCategorySchema.default('slides'),
   matchType: MatchTypeSchema.default('multi_model_pool'),
   rubricTemplateId: z.string().uuid().optional(),
+  datasets: z.array(z.string().min(1)).optional(),
   domains: z.array(z.string().min(1)).optional(),
   modelIds: z.array(z.string().uuid()).optional(),
   taskIds: z.array(z.string().uuid()).optional(),

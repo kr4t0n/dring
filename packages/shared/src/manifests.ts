@@ -7,6 +7,7 @@ export const SlidePreviewPageSchema = z.object({
   width: z.number().int().positive().default(1920),
   height: z.number().int().positive().default(1080),
   speakerNotes: z.string().optional(),
+  sha256: z.string().min(1).optional(),
 });
 export type SlidePreviewPage = z.infer<typeof SlidePreviewPageSchema>;
 
@@ -46,6 +47,8 @@ export type ArtifactPreviewManifest = z.infer<typeof ArtifactPreviewManifestSche
 export const ManifestModelInputSchema = z.object({
   id: z.string().uuid().optional(),
   name: z.string().min(1).max(120),
+  alias: z.string().min(1).max(120).optional(),
+  reasoningEffort: z.string().min(1).max(64).optional(),
   provider: z.string().min(1).max(120).default('unknown'),
   version: z.string().min(1).max(64).default('latest'),
   metadata: z.record(z.unknown()).default({}),
@@ -56,6 +59,8 @@ export const ManifestTaskInputSchema = z.object({
   externalKey: z.string().min(1).max(160),
   category: ArtifactCategorySchema.default('slides'),
   domain: z.string().min(1).max(80),
+  dataset: z.string().min(1).max(160).optional(),
+  taskType: z.string().min(1).max(64).optional(),
   title: z.string().min(1).max(240),
   referenceS3Keys: z.array(z.string().min(1)).default([]),
   metadata: z.record(z.unknown()).default({}),
@@ -72,15 +77,20 @@ export const ManifestPromptInputSchema = z.object({
 
 export const ManifestArtifactInputSchema = z.object({
   uuid: z.string().uuid(),
+  externalId: z.string().min(1).max(200).optional(),
   category: ArtifactCategorySchema.default('slides'),
   domain: z.string().min(1).max(80),
+  dataset: z.string().min(1).max(160).optional(),
   taskExternalKey: z.string().min(1).max(160),
   promptVersion: z.number().int().positive().default(1),
   modelName: z.string().min(1).max(120),
   trial: z.number().int().positive().default(1),
-  timestamp: z.string().datetime(),
-  sourceS3Key: z.string().min(1),
-  sourceMimeType: z.string().min(1).default('application/vnd.openxmlformats-officedocument.presentationml.presentation'),
+  jobId: z.string().min(1).max(120).optional(),
+  trialRunId: z.string().min(1).max(120).optional(),
+  handoffMatched: z.boolean().optional(),
+  timestamp: z.string().datetime().optional(),
+  sourceS3Key: z.string().min(1).nullable().optional(),
+  sourceMimeType: z.string().min(1).nullable().optional(),
   previewManifest: ArtifactPreviewManifestSchema,
   status: ArtifactStatusSchema.default('ready'),
   metadata: z.record(z.unknown()).default({}),

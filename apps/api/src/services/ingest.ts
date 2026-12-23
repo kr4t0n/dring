@@ -70,7 +70,10 @@ export async function ingestManifest(
   if (verifyS3Objects) {
     const missingKeys: string[] = [];
     for (const artifact of manifest.artifacts) {
-      const keysToCheck = [artifact.sourceS3Key, ...collectPreviewS3Keys(artifact.previewManifest)];
+      const keysToCheck = [
+        ...(artifact.sourceS3Key ? [artifact.sourceS3Key] : []),
+        ...collectPreviewS3Keys(artifact.previewManifest),
+      ];
       for (const rawKey of keysToCheck) {
         const key = sanitizeS3Key(rawKey);
         const exists = await s3.objectExists(key);
@@ -111,6 +114,8 @@ export async function ingestManifest(
         .values({
           ...(m.id ? { id: m.id } : {}),
           name: m.name,
+          alias: m.alias ?? null,
+          reasoningEffort: m.reasoningEffort ?? null,
           provider: m.provider,
           version: m.version,
           metadata: m.metadata,
@@ -118,6 +123,8 @@ export async function ingestManifest(
         .onConflictDoUpdate({
           target: models.name,
           set: {
+            alias: m.alias ?? null,
+            reasoningEffort: m.reasoningEffort ?? null,
             provider: m.provider,
             version: m.version,
             metadata: m.metadata,
@@ -132,6 +139,7 @@ export async function ingestManifest(
     }
 
     const taskIdByKey = new Map<string, string>();
+    const taskDatasetByKey = new Map<string, string | null>();
     let tasksUpserted = 0;
     for (const task of manifest.tasks) {
       const [row] = await tx
@@ -141,6 +149,8 @@ export async function ingestManifest(
           externalKey: task.externalKey,
           category: task.category,
           domain: task.domain,
+          dataset: task.dataset ?? null,
+          taskType: task.taskType ?? null,
           title: task.title,
           referenceS3Keys: task.referenceS3Keys.map(sanitizeS3Key),
           metadata: task.metadata,
@@ -149,15 +159,18 @@ export async function ingestManifest(
           target: tasks.externalKey,
           set: {
             domain: task.domain,
+            dataset: task.dataset ?? null,
+            taskType: task.taskType ?? null,
             title: task.title,
             referenceS3Keys: task.referenceS3Keys.map(sanitizeS3Key),
             metadata: task.metadata,
           },
         })
-        .returning({ id: tasks.id, externalKey: tasks.externalKey });
+        .returning({ id: tasks.id, externalKey: tasks.externalKey, dataset: tasks.dataset });
 
       if (row) {
         taskIdByKey.set(row.externalKey, row.id);
+        taskDatasetByKey.set(row.externalKey, row.dataset ?? null);
         tasksUpserted += 1;
       }
     }
@@ -168,13 +181,14 @@ export async function ingestManifest(
       let taskId = taskIdByKey.get(prompt.taskExternalKey);
       if (!taskId) {
         const [existingTask] = await tx
-          .select({ id: tasks.id })
+          .select({ id: tasks.id, dataset: tasks.dataset })
           .from(tasks)
           .where(eq(tasks.externalKey, prompt.taskExternalKey))
           .limit(1);
         taskId = existingTask?.id;
         if (taskId) {
           taskIdByKey.set(prompt.taskExternalKey, taskId);
+          taskDatasetByKey.set(prompt.taskExternalKey, existingTask?.dataset ?? null);
         }
       }
       if (!taskId) {
@@ -212,11 +226,15 @@ export async function ingestManifest(
       let taskId = taskIdByKey.get(art.taskExternalKey);
       if (!taskId) {
         const [existingTask] = await tx
-          .select({ id: tasks.id })
+          .select({ id: tasks.id, dataset: tasks.dataset })
           .from(tasks)
           .where(eq(tasks.externalKey, art.taskExternalKey))
           .limit(1);
         taskId = existingTask?.id;
+        if (taskId) {
+          taskIdByKey.set(art.taskExternalKey, taskId);
+          taskDatasetByKey.set(art.taskExternalKey, existingTask?.dataset ?? null);
+        }
       }
       if (!taskId) {
         throw new Error(`Artifact ${art.uuid} references unknown taskExternalKey: ${art.taskExternalKey}`);
@@ -243,19 +261,28 @@ export async function ingestManifest(
         throw new Error(`Artifact ${art.uuid} references unknown model: ${art.modelName}`);
       }
 
+      const normalizedSourceKey = art.sourceS3Key ? sanitizeS3Key(art.sourceS3Key) : null;
+      const resolvedDataset = art.dataset ?? taskDatasetByKey.get(art.taskExternalKey) ?? null;
+      const generatedAt = art.timestamp ? new Date(art.timestamp) : new Date();
+
       await tx
         .insert(artifacts)
         .values({
           id: art.uuid,
+          externalId: art.externalId ?? null,
           category: art.category,
           domain: art.domain,
+          dataset: resolvedDataset,
           taskId,
           promptId,
           modelId,
           trial: art.trial,
-          generatedAt: new Date(art.timestamp),
-          sourceS3Key: sanitizeS3Key(art.sourceS3Key),
-          sourceMimeType: art.sourceMimeType,
+          jobId: art.jobId ?? null,
+          trialRunId: art.trialRunId ?? null,
+          handoffMatched: art.handoffMatched ?? null,
+          generatedAt,
+          sourceS3Key: normalizedSourceKey,
+          sourceMimeType: normalizedSourceKey ? (art.sourceMimeType ?? null) : null,
           previewManifest: art.previewManifest,
           status: art.status,
           metadata: art.metadata,
@@ -263,14 +290,19 @@ export async function ingestManifest(
         .onConflictDoUpdate({
           target: artifacts.id,
           set: {
+            externalId: art.externalId ?? null,
             domain: art.domain,
+            dataset: resolvedDataset,
             taskId,
             promptId,
             modelId,
             trial: art.trial,
-            generatedAt: new Date(art.timestamp),
-            sourceS3Key: sanitizeS3Key(art.sourceS3Key),
-            sourceMimeType: art.sourceMimeType,
+            jobId: art.jobId ?? null,
+            trialRunId: art.trialRunId ?? null,
+            handoffMatched: art.handoffMatched ?? null,
+            generatedAt,
+            sourceS3Key: normalizedSourceKey,
+            sourceMimeType: normalizedSourceKey ? (art.sourceMimeType ?? null) : null,
             previewManifest: art.previewManifest,
             status: art.status,
             metadata: art.metadata,

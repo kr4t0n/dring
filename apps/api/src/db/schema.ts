@@ -85,6 +85,8 @@ export const models = pgTable(
   {
     id: uuid('id').defaultRandom().primaryKey(),
     name: text('name').notNull(),
+    alias: text('alias'),
+    reasoningEffort: text('reasoning_effort'),
     provider: text('provider').notNull().default('unknown'),
     version: text('version').notNull().default('latest'),
     metadata: jsonb('metadata').$type<Record<string, unknown>>().notNull().default({}),
@@ -101,6 +103,8 @@ export const tasks = pgTable(
     externalKey: text('external_key').notNull(),
     category: artifactCategoryEnum('category').notNull().default('slides'),
     domain: text('domain').notNull(),
+    dataset: text('dataset'),
+    taskType: text('task_type'),
     title: text('title').notNull(),
     referenceS3Keys: jsonb('reference_s3_keys').$type<string[]>().notNull().default([]),
     metadata: jsonb('metadata').$type<Record<string, unknown>>().notNull().default({}),
@@ -109,6 +113,7 @@ export const tasks = pgTable(
   (t) => [
     uniqueIndex('tasks_external_key_unique').on(t.externalKey),
     index('tasks_category_domain_idx').on(t.category, t.domain),
+    index('tasks_dataset_idx').on(t.dataset),
   ],
 );
 
@@ -132,8 +137,10 @@ export const artifacts = pgTable(
   'artifacts',
   {
     id: uuid('id').primaryKey(),
+    externalId: text('external_id'),
     category: artifactCategoryEnum('category').notNull().default('slides'),
     domain: text('domain').notNull(),
+    dataset: text('dataset'),
     taskId: uuid('task_id')
       .notNull()
       .references(() => tasks.id, { onDelete: 'restrict' }),
@@ -144,9 +151,12 @@ export const artifacts = pgTable(
       .notNull()
       .references(() => models.id, { onDelete: 'restrict' }),
     trial: integer('trial').notNull().default(1),
-    generatedAt: timestamp('generated_at', { withTimezone: true }).notNull(),
-    sourceS3Key: text('source_s3_key').notNull(),
-    sourceMimeType: text('source_mime_type').notNull(),
+    jobId: text('job_id'),
+    trialRunId: text('trial_run_id'),
+    handoffMatched: boolean('handoff_matched'),
+    generatedAt: timestamp('generated_at', { withTimezone: true }).notNull().defaultNow(),
+    sourceS3Key: text('source_s3_key'),
+    sourceMimeType: text('source_mime_type'),
     previewManifest: jsonb('preview_manifest').$type<ArtifactPreviewManifest>().notNull(),
     status: artifactStatusEnum('status').notNull().default('ready'),
     metadata: jsonb('metadata').$type<Record<string, unknown>>().notNull().default({}),
@@ -160,6 +170,8 @@ export const artifacts = pgTable(
       t.trial,
     ),
     index('artifacts_category_domain_idx').on(t.category, t.domain),
+    index('artifacts_dataset_idx').on(t.dataset),
+    index('artifacts_external_id_idx').on(t.externalId),
     index('artifacts_model_idx').on(t.modelId),
   ],
 );

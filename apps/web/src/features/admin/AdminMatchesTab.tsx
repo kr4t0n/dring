@@ -46,8 +46,10 @@ export function AdminMatchesTab() {
   const [description, setDescription] = useState('');
   const [matchType, setMatchType] = useState<MatchType>('multi_model_pool');
   const [includeSameModelTrials, setIncludeSameModelTrials] = useState(false);
+  const [selectedDatasets, setSelectedDatasets] = useState<string[]>([]);
   const [selectedDomains, setSelectedDomains] = useState<string[]>([]);
   const [selectedModelIds, setSelectedModelIds] = useState<string[]>([]);
+  const [maxPairs, setMaxPairs] = useState('');
   const [ticketSize, setTicketSize] = useState(8);
   const [overlapCount, setOverlapCount] = useState(2);
   const [positionSwapRatio, setPositionSwapRatio] = useState(0.5);
@@ -84,14 +86,20 @@ export function AdminMatchesTab() {
   });
 
   function buildPayload() {
+    const parsedMaxPairs = maxPairs.trim() ? Math.round(Number(maxPairs)) : undefined;
     return {
       name: name.trim() || 'Untitled Evaluation Match',
       description: description.trim(),
       category: 'slides' as const,
       matchType,
       includeSameModelTrials: matchType === 'same_model_trials' || includeSameModelTrials,
+      datasets: selectedDatasets.length > 0 ? selectedDatasets : undefined,
       domains: selectedDomains.length > 0 ? selectedDomains : undefined,
       modelIds: selectedModelIds.length > 0 ? selectedModelIds : undefined,
+      maxPairs:
+        parsedMaxPairs && Number.isFinite(parsedMaxPairs) && parsedMaxPairs > 0
+          ? parsedMaxPairs
+          : undefined,
       splitConfig: {
         ticketSize: Math.max(1, Math.round(Number(ticketSize) || 8)),
         overlapCount: Math.max(1, Math.min(10, Math.round(Number(overlapCount) || 2))),
@@ -235,6 +243,24 @@ export function AdminMatchesTab() {
             onChange={(e) => setDescription(e.target.value)}
           />
 
+          {(filtersQuery.data?.datasets ?? []).length > 0 && (
+            <div>
+              <p className="mb-2 text-[9.5px] font-medium uppercase tracking-[0.12em] text-muted">
+                Datasets (empty = all datasets)
+              </p>
+              <CheckboxGroup>
+                {(filtersQuery.data?.datasets ?? []).map((ds) => (
+                  <Checkbox
+                    key={ds}
+                    label={ds}
+                    checked={selectedDatasets.includes(ds)}
+                    onChange={() => toggleValue(selectedDatasets, ds, setSelectedDatasets)}
+                  />
+                ))}
+              </CheckboxGroup>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
             <div>
               <p className="mb-2 text-[9.5px] font-medium uppercase tracking-[0.12em] text-muted">
@@ -269,7 +295,16 @@ export function AdminMatchesTab() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-6">
+            <Input
+              label="Max Pairs"
+              type="number"
+              min={1}
+              max={5000}
+              placeholder="All"
+              value={maxPairs}
+              onChange={(e) => setMaxPairs(e.target.value)}
+            />
             <Input
               label="Items / Ticket"
               type="number"

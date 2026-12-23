@@ -186,15 +186,35 @@ export interface ReviewWorkspaceResponse extends TicketWorkspaceResponse {
 
 export interface GalleryArtifactDto {
   id: string;
+  externalId: string | null;
   category: ArtifactCategory;
   domain: string;
+  dataset: string | null;
   trial: number;
+  jobId: string | null;
+  trialRunId: string | null;
+  handoffMatched: boolean | null;
   generatedAt: string;
-  sourceMimeType: string;
-  sourceDownloadUrl: string;
+  sourceMimeType: string | null;
+  sourceDownloadUrl: string | null;
   preview: SignedPreviewManifest;
-  model: { id: string; name: string; provider: string; version: string };
-  task: { id: string; externalKey: string; title: string; domain: string };
+  metadata: Record<string, unknown>;
+  model: {
+    id: string;
+    name: string;
+    alias: string | null;
+    reasoningEffort: string | null;
+    provider: string;
+    version: string;
+  };
+  task: {
+    id: string;
+    externalKey: string;
+    title: string;
+    domain: string;
+    dataset: string | null;
+    taskType: string | null;
+  };
   prompt: { id: string; version: number; promptText: string };
 }
 
@@ -242,8 +262,24 @@ export interface MatchDetailResponse {
 
 export interface ArtifactFiltersResponse {
   domains: string[];
-  models: Array<{ id: string; name: string; provider: string; version: string }>;
-  tasks: Array<{ id: string; externalKey: string; category: ArtifactCategory; domain: string; title: string }>;
+  datasets: string[];
+  models: Array<{
+    id: string;
+    name: string;
+    alias: string | null;
+    reasoningEffort: string | null;
+    provider: string;
+    version: string;
+  }>;
+  tasks: Array<{
+    id: string;
+    externalKey: string;
+    category: ArtifactCategory;
+    domain: string;
+    dataset: string | null;
+    taskType: string | null;
+    title: string;
+  }>;
   rubricTemplates: Array<{
     id: string;
     name: string;

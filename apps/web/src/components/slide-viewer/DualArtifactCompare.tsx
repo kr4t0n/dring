@@ -100,6 +100,8 @@ export function DualArtifactCompare({
 
   const leftMax = left?.preview.kind === 'slides' ? left.preview.slides.length - 1 : 0;
   const rightMax = right?.preview.kind === 'slides' ? right.preview.slides.length - 1 : 0;
+  const hasMultiSlide = leftMax > 0 || rightMax > 0;
+  const effectiveViewMode = hasMultiSlide ? viewMode : 'stage';
 
   function handleLeftChange(next: number) {
     const clampedLeft = Math.min(Math.max(0, next), leftMax);
@@ -118,7 +120,7 @@ export function DualArtifactCompare({
   }
 
   useEffect(() => {
-    if (!enableKeyboardNav) return;
+    if (!enableKeyboardNav || !hasMultiSlide) return;
     function onKeyDown(e: KeyboardEvent) {
       const target = e.target as HTMLElement | null;
       if (
@@ -143,47 +145,49 @@ export function DualArtifactCompare({
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [enableKeyboardNav, syncSlides, leftMax, rightMax]);
+  }, [enableKeyboardNav, hasMultiSlide, syncSlides, leftMax, rightMax]);
 
   return (
     <div>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-4">
-          <Switch
-            label="Sync slide stepping"
-            checked={syncSlides}
-            onChange={(e) => {
-              const checked = e.target.checked;
-              setSyncSlides(checked);
-              if (checked) {
-                setRightIndex(Math.min(leftIndex, rightMax));
-              }
-            }}
-          />
-          <span className="hidden items-center gap-1.5 text-[10.5px] text-muted md:inline-flex">
-            Step slides <Kbd>←</Kbd> <Kbd>→</Kbd>
-          </span>
-        </div>
+      {hasMultiSlide && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-4">
+            <Switch
+              label="Sync slide stepping"
+              checked={syncSlides}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                setSyncSlides(checked);
+                if (checked) {
+                  setRightIndex(Math.min(leftIndex, rightMax));
+                }
+              }}
+            />
+            <span className="hidden items-center gap-1.5 text-[10.5px] text-muted md:inline-flex">
+              Step slides <Kbd>←</Kbd> <Kbd>→</Kbd>
+            </span>
+          </div>
 
-        <div className="flex items-center gap-1.5">
-          <Button
-            variant={viewMode === 'stage' ? 'solid' : 'outline'}
-            onClick={() => setViewMode('stage')}
-          >
-            Single Stage
-          </Button>
-          <Button
-            variant={viewMode === 'grid' ? 'solid' : 'outline'}
-            onClick={() => setViewMode('grid')}
-          >
-            Deck Grid
-          </Button>
+          <div className="flex items-center gap-1.5">
+            <Button
+              variant={viewMode === 'stage' ? 'solid' : 'outline'}
+              onClick={() => setViewMode('stage')}
+            >
+              Single Stage
+            </Button>
+            <Button
+              variant={viewMode === 'grid' ? 'solid' : 'outline'}
+              onClick={() => setViewMode('grid')}
+            >
+              Deck Grid
+            </Button>
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="grid grid-cols-1 gap-grid-gap lg:grid-cols-2">
-        {renderArtifactPreview(left, leftIndex, handleLeftChange, viewMode)}
-        {renderArtifactPreview(right, rightIndex, handleRightChange, viewMode)}
+        {renderArtifactPreview(left, leftIndex, handleLeftChange, effectiveViewMode)}
+        {renderArtifactPreview(right, rightIndex, handleRightChange, effectiveViewMode)}
       </div>
     </div>
   );

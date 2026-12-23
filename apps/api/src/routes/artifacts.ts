@@ -1,5 +1,5 @@
 import type { ArtifactPreviewManifest } from '@dring/shared';
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, count, desc, eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { DbClient } from '../db/index.js';
@@ -69,9 +69,12 @@ export async function signPreviewManifest(
 
 const ListArtifactsQuerySchema = z.object({
   category: z.enum(['slides', 'sheet', 'html']).optional(),
+  dataset: z.string().optional(),
   domain: z.string().optional(),
   modelId: z.string().uuid().optional(),
   taskId: z.string().uuid().optional(),
+  limit: z.coerce.number().int().min(1).max(200).optional().default(60),
+  offset: z.coerce.number().int().min(0).optional().default(0),
 });
 
 export function registerArtifactRoutes(
@@ -104,11 +107,17 @@ export function registerArtifactRoutes(
     ]);
 
     const domains = [...new Set(allTasks.map((t) => t.domain))].sort();
+    const datasets = [
+      ...new Set(allTasks.map((t) => t.dataset).filter((d): d is string => Boolean(d))),
+    ].sort();
     return reply.send({
       domains,
+      datasets,
       models: allModels.map((m) => ({
         id: m.id,
         name: m.name,
+        alias: m.alias,
+        reasoningEffort: m.reasoningEffort,
         provider: m.provider,
         version: m.version,
       })),
@@ -117,6 +126,8 @@ export function registerArtifactRoutes(
         externalKey: t.externalKey,
         category: t.category,
         domain: t.domain,
+        dataset: t.dataset,
+        taskType: t.taskType,
         title: t.title,
       })),
       rubricTemplates: allRubrics,
@@ -136,6 +147,9 @@ export function registerArtifactRoutes(
     if (parsed.data.category) {
       conditions.push(eq(artifacts.category, parsed.data.category));
     }
+    if (parsed.data.dataset) {
+      conditions.push(eq(artifacts.dataset, parsed.data.dataset));
+    }
     if (parsed.data.domain) {
       conditions.push(eq(artifacts.domain, parsed.data.domain));
     }
@@ -146,36 +160,59 @@ export function registerArtifactRoutes(
       conditions.push(eq(artifacts.taskId, parsed.data.taskId));
     }
 
-    const rows = await db
-      .select({
-        artifact: artifacts,
-        model: models,
-        task: tasks,
-        prompt: prompts,
-      })
-      .from(artifacts)
-      .innerJoin(models, eq(artifacts.modelId, models.id))
-      .innerJoin(tasks, eq(artifacts.taskId, tasks.id))
-      .innerJoin(prompts, eq(artifacts.promptId, prompts.id))
-      .where(and(...conditions))
-      .orderBy(desc(artifacts.generatedAt));
+    const whereClause = and(...conditions);
+
+    const [totalRow, rows] = await Promise.all([
+      db
+        .select({ total: count() })
+        .from(artifacts)
+        .where(whereClause)
+        .then((res) => res[0]),
+      db
+        .select({
+          artifact: artifacts,
+          model: models,
+          task: tasks,
+          prompt: prompts,
+        })
+        .from(artifacts)
+        .innerJoin(models, eq(artifacts.modelId, models.id))
+        .innerJoin(tasks, eq(artifacts.taskId, tasks.id))
+        .innerJoin(prompts, eq(artifacts.promptId, prompts.id))
+        .where(whereClause)
+        .orderBy(desc(artifacts.generatedAt), asc(artifacts.id))
+        .limit(parsed.data.limit)
+        .offset(parsed.data.offset),
+    ]);
+
+    const total = Number(totalRow?.total ?? 0);
 
     const items = await Promise.all(
       rows.map(async ({ artifact, model, task, prompt }) => {
         const preview = await signPreviewManifest(s3, artifact.previewManifest);
-        const sourceDownloadUrl = await s3.getPresignedGetUrl(artifact.sourceS3Key);
+        const sourceDownloadUrl = artifact.sourceS3Key
+          ? await s3.getPresignedGetUrl(artifact.sourceS3Key)
+          : null;
         return {
           id: artifact.id,
+          externalId: artifact.externalId,
           category: artifact.category,
           domain: artifact.domain,
+          dataset: artifact.dataset,
           trial: artifact.trial,
+          jobId: artifact.jobId,
+          trialRunId: artifact.trialRunId,
+          handoffMatched: artifact.handoffMatched,
           generatedAt: artifact.generatedAt,
           sourceMimeType: artifact.sourceMimeType,
           sourceDownloadUrl,
           preview,
+          metadata: artifact.metadata,
           model: {
             id: model.id,
             name: model.name,
+            alias: model.alias,
+            reasoningEffort: model.reasoningEffort,
             provider: model.provider,
             version: model.version,
           },
@@ -184,6 +221,8 @@ export function registerArtifactRoutes(
             externalKey: task.externalKey,
             title: task.title,
             domain: task.domain,
+            dataset: task.dataset,
+            taskType: task.taskType,
           },
           prompt: {
             id: prompt.id,
@@ -194,7 +233,12 @@ export function registerArtifactRoutes(
       }),
     );
 
-    return reply.send({ artifacts: items });
+    return reply.send({
+      artifacts: items,
+      total,
+      limit: parsed.data.limit,
+      offset: parsed.data.offset,
+    });
   });
 
   app.get<{ Params: { id: string } }>('/api/artifacts/:id', async (request, reply) => {
@@ -220,14 +264,21 @@ export function registerArtifactRoutes(
     }
 
     const preview = await signPreviewManifest(s3, row.artifact.previewManifest);
-    const sourceDownloadUrl = await s3.getPresignedGetUrl(row.artifact.sourceS3Key);
+    const sourceDownloadUrl = row.artifact.sourceS3Key
+      ? await s3.getPresignedGetUrl(row.artifact.sourceS3Key)
+      : null;
 
     return reply.send({
       artifact: {
         id: row.artifact.id,
+        externalId: row.artifact.externalId,
         category: row.artifact.category,
         domain: row.artifact.domain,
+        dataset: row.artifact.dataset,
         trial: row.artifact.trial,
+        jobId: row.artifact.jobId,
+        trialRunId: row.artifact.trialRunId,
+        handoffMatched: row.artifact.handoffMatched,
         generatedAt: row.artifact.generatedAt,
         sourceS3Key: row.artifact.sourceS3Key,
         sourceMimeType: row.artifact.sourceMimeType,
@@ -237,6 +288,8 @@ export function registerArtifactRoutes(
         model: {
           id: row.model.id,
           name: row.model.name,
+          alias: row.model.alias,
+          reasoningEffort: row.model.reasoningEffort,
           provider: row.model.provider,
           version: row.model.version,
         },
@@ -245,6 +298,8 @@ export function registerArtifactRoutes(
           externalKey: row.task.externalKey,
           title: row.task.title,
           domain: row.task.domain,
+          dataset: row.task.dataset,
+          taskType: row.task.taskType,
         },
         prompt: {
           id: row.prompt.id,

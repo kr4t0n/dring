@@ -27,6 +27,7 @@ export function SlideDeckViewer({
 
   const safeIndex = Math.min(Math.max(0, activeSlideIndex), Math.max(0, slides.length - 1));
   const currentSlide = slides[safeIndex];
+  const isSingleSlide = slides.length <= 1;
 
   // Preload adjacent slide images so stepping feels instantaneous
   useEffect(() => {
@@ -65,9 +66,11 @@ export function SlideDeckViewer({
           )}
         </div>
         <div className="flex items-center gap-2">
-          <span className="font-mono text-[10.5px] text-muted">
-            {safeIndex + 1} / {slides.length}
-          </span>
+          {!isSingleSlide && (
+            <span className="font-mono text-[10.5px] text-muted">
+              {safeIndex + 1} / {slides.length}
+            </span>
+          )}
           <Button
             variant="quiet"
             onClick={() => setLightboxOpen(true)}
@@ -78,7 +81,7 @@ export function SlideDeckViewer({
         </div>
       </div>
 
-      {viewMode === 'stage' ? (
+      {viewMode === 'stage' || isSingleSlide ? (
         <>
           <div className="relative overflow-hidden rounded-[12px] border border-grid bg-paper">
             <button
@@ -95,50 +98,52 @@ export function SlideDeckViewer({
             </button>
           </div>
 
-          <div className="mt-3 flex items-center justify-between gap-2">
-            <Button
-              variant="outline"
-              disabled={safeIndex <= 0}
-              onClick={() => onSlideIndexChange(safeIndex - 1)}
-              aria-label={`Previous slide on ${title}`}
-            >
-              <ChevronLeft className="h-3.5 w-3.5" />
-              Prev
-            </Button>
+          {!isSingleSlide && (
+            <div className="mt-3 flex items-center justify-between gap-2">
+              <Button
+                variant="outline"
+                disabled={safeIndex <= 0}
+                onClick={() => onSlideIndexChange(safeIndex - 1)}
+                aria-label={`Previous slide on ${title}`}
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+                Prev
+              </Button>
 
-            <div className="flex items-center gap-1.5 overflow-x-auto py-0.5">
-              {slides.map((slide, idx) => (
-                <button
-                  key={slide.index}
-                  type="button"
-                  onClick={() => onSlideIndexChange(idx)}
-                  aria-label={`Jump to slide ${idx + 1} on ${title}`}
-                  aria-current={idx === safeIndex ? 'true' : undefined}
-                  className={[
-                    'h-9 w-16 shrink-0 overflow-hidden rounded-[6px] border transition-colors duration-control',
-                    idx === safeIndex ? 'border-ink ring-1 ring-ink' : 'border-grid opacity-75 hover:opacity-100',
-                  ].join(' ')}
-                >
-                  <img
-                    src={slide.imageUrl}
-                    alt={`${title} thumbnail ${idx + 1}`}
-                    className="h-full w-full object-cover"
-                    loading="lazy"
-                  />
-                </button>
-              ))}
+              <div className="flex items-center gap-1.5 overflow-x-auto py-0.5">
+                {slides.map((slide, idx) => (
+                  <button
+                    key={slide.index}
+                    type="button"
+                    onClick={() => onSlideIndexChange(idx)}
+                    aria-label={`Jump to slide ${idx + 1} on ${title}`}
+                    aria-current={idx === safeIndex ? 'true' : undefined}
+                    className={[
+                      'h-9 w-16 shrink-0 overflow-hidden rounded-[6px] border transition-colors duration-control',
+                      idx === safeIndex ? 'border-ink ring-1 ring-ink' : 'border-grid opacity-75 hover:opacity-100',
+                    ].join(' ')}
+                  >
+                    <img
+                      src={slide.imageUrl}
+                      alt={`${title} thumbnail ${idx + 1}`}
+                      className="h-full w-full object-cover"
+                      loading="lazy"
+                    />
+                  </button>
+                ))}
+              </div>
+
+              <Button
+                variant="outline"
+                disabled={safeIndex >= slides.length - 1}
+                onClick={() => onSlideIndexChange(safeIndex + 1)}
+                aria-label={`Next slide on ${title}`}
+              >
+                Next
+                <ChevronRight className="h-3.5 w-3.5" />
+              </Button>
             </div>
-
-            <Button
-              variant="outline"
-              disabled={safeIndex >= slides.length - 1}
-              onClick={() => onSlideIndexChange(safeIndex + 1)}
-              aria-label={`Next slide on ${title}`}
-            >
-              Next
-              <ChevronRight className="h-3.5 w-3.5" />
-            </Button>
-          </div>
+          )}
         </>
       ) : (
         <div className="grid grid-cols-2 gap-3">
@@ -174,26 +179,34 @@ export function SlideDeckViewer({
         open={lightboxOpen}
         onOpenChange={setLightboxOpen}
         wide
-        title={`${title} — Slide ${safeIndex + 1} of ${slides.length}`}
+        title={
+          isSingleSlide
+            ? title
+            : `${title} — Slide ${safeIndex + 1} of ${slides.length}`
+        }
         description={subtitle}
         actions={
           <div className="flex w-full items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Button
-                variant="outline"
-                disabled={safeIndex <= 0}
-                onClick={() => onSlideIndexChange(safeIndex - 1)}
-              >
-                Prev Slide
-              </Button>
-              <Button
-                variant="outline"
-                disabled={safeIndex >= slides.length - 1}
-                onClick={() => onSlideIndexChange(safeIndex + 1)}
-              >
-                Next Slide
-              </Button>
-            </div>
+            {!isSingleSlide ? (
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  disabled={safeIndex <= 0}
+                  onClick={() => onSlideIndexChange(safeIndex - 1)}
+                >
+                  Prev Slide
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={safeIndex >= slides.length - 1}
+                  onClick={() => onSlideIndexChange(safeIndex + 1)}
+                >
+                  Next Slide
+                </Button>
+              </div>
+            ) : (
+              <div />
+            )}
             <Button variant="solid" onClick={() => setLightboxOpen(false)}>
               Close
             </Button>

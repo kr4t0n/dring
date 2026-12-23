@@ -32,7 +32,7 @@ cp .env.example .env
 docker compose up --build
 ```
 
-3. Run database migrations and seed sample slide decks (in another terminal):
+In development mode, the API automatically applies Drizzle migrations, creates the S3 bucket, and seeds sample accounts and slide decks when starting against an empty database. You can also run them manually at any time:
 
 ```bash
 docker compose exec api pnpm --filter @dring/api db:migrate

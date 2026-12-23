@@ -3,6 +3,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { type AppConfig, loadConfig } from './config.js';
 import { type DbConnection, createDbConnection } from './db/index.js';
 import { registerAuthPlugin } from './plugins/auth.js';
+import { registerArtifactRoutes } from './routes/artifacts.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerUserRoutes } from './routes/users.js';
 import { type S3Service, createS3Service } from './services/s3.js';
@@ -40,6 +41,7 @@ export async function buildApp(options?: {
 
   registerAuthRoutes(app, config, dbConn.db);
   registerUserRoutes(app, dbConn.db);
+  registerArtifactRoutes(app, dbConn.db, s3);
 
   app.addHook('onClose', async () => {
     await dbConn.close();

@@ -2,7 +2,6 @@ import type { UserRole } from '@dring/shared';
 import type { ReactNode } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../lib/auth-context';
-import { Badge } from '../nodex/badge/component';
 import { Button } from '../nodex/button/component';
 
 interface NavItem {
@@ -64,16 +63,9 @@ export function AppShell({ children }: { children: ReactNode }) {
 
           {user && (
             <div className="flex items-center gap-3">
-              <div className="hidden items-center gap-2 sm:flex">
-                <span className="text-[11.5px] font-medium text-ink">{user.name}</span>
-                <div className="flex items-center gap-1">
-                  {user.roles.map((role) => (
-                    <Badge key={role} variant="outline">
-                      {role}
-                    </Badge>
-                  ))}
-                </div>
-              </div>
+              <span className="hidden text-[11.5px] font-medium text-ink sm:inline">
+                {user.name}
+              </span>
               <Button variant="quiet" onClick={handleLogout}>
                 Sign out
               </Button>

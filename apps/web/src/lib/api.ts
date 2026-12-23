@@ -12,7 +12,7 @@ import type {
   UserRole,
 } from '@dring/shared';
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? 'http://localhost:4000';
+import { apiBaseUrl } from './runtime-config';
 
 export class ApiError extends Error {
   readonly status: number;
@@ -29,7 +29,7 @@ export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T
     headers.set('Content-Type', 'application/json');
   }
 
-  const response = await fetch(`${API_BASE}${path}`, {
+  const response = await fetch(`${apiBaseUrl()}${path}`, {
     ...init,
     headers,
     credentials: 'include',

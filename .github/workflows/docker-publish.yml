@@ -1,0 +1,215 @@
+name: docker-publish
+
+# Builds the dring API and web Docker images for linux/amd64 +
+# linux/arm64 and pushes them to Docker Hub as a single multi-arch
+# manifest list per tag.
+#
+# Architecture (per `image` in matrix, modeled on argus):
+#   1. `build` jobs run per-platform on native runners — amd64 on
+#      ubuntu-latest, arm64 on ubuntu-24.04-arm (no QEMU overhead).
+#      Each pushes by digest only (no tag) and exports its sha256 as a
+#      tiny artifact.
+#   2. `merge` jobs (one per image) download both platform digests and
+#      run `docker buildx imagetools create` to bind the tag list to a
+#      single multi-arch manifest list without rebuilding or re-pushing.
+#
+# Triggers:
+#   - push to main → publishes :latest, :main, :sha-<short>
+#   - push of a `v*` tag (e.g. v0.1.0) → publishes :v0.1.0, :0.1.0,
+#     :0.1 (semver-derived), and :sha-<short>
+#   - manual workflow_dispatch → publishes :manual-<run_id> alongside
+#     branch/sha tags (or smoke-test only when `push: false`).
+#   - PR against main (paths-filtered) → build-only smoke test, no push.
+#
+# Required repository secrets:
+#   - DOCKERHUB_USERNAME
+#   - DOCKERHUB_TOKEN
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+    paths:
+      - 'apps/**'
+      - 'packages/shared/**'
+      - 'deploy/api.Dockerfile'
+      - 'deploy/web.Dockerfile'
+      - 'deploy/web.nginx.conf'
+      - 'deploy/web.entrypoint.sh'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'tsconfig.base.json'
+      - '.dockerignore'
+      - '.github/workflows/docker-publish.yml'
+  workflow_dispatch:
+    inputs:
+      push:
+        description: 'Push to Docker Hub (uncheck for build-only smoke test)'
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-publish-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ── Stage 1: per-platform build (native runners) ────────────────────
+  build:
+    name: build (${{ matrix.image }} / ${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: dring-api
+            dockerfile: deploy/api.Dockerfile
+            platform: linux/amd64
+            runner: ubuntu-latest
+          - image: dring-api
+            dockerfile: deploy/api.Dockerfile
+            platform: linux/arm64
+            runner: ubuntu-24.04-arm
+          - image: dring-web
+            dockerfile: deploy/web.Dockerfile
+            platform: linux/amd64
+            runner: ubuntu-latest
+          - image: dring-web
+            dockerfile: deploy/web.Dockerfile
+            platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Resolve push flag
+        id: pushflag
+        run: |
+          case "${{ github.event_name }}" in
+            pull_request)       echo "push=false" >> "$GITHUB_OUTPUT" ;;
+            workflow_dispatch)  echo "push=${{ inputs.push }}" >> "$GITHUB_OUTPUT" ;;
+            *)                  echo "push=true"  >> "$GITHUB_OUTPUT" ;;
+          esac
+
+      - name: Login to Docker Hub
+        if: steps.pushflag.outputs.push == 'true'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Compute labels
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ secrets.DOCKERHUB_USERNAME }}/${{ matrix.image }}
+          labels: |
+            org.opencontainers.image.title=${{ matrix.image }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: Build and push by digest
+        id: build
+        if: steps.pushflag.outputs.push == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          platforms: ${{ matrix.platform }}
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,name=${{ secrets.DOCKERHUB_USERNAME }}/${{ matrix.image }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=${{ matrix.image }}-${{ matrix.platform }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}-${{ matrix.platform }}
+          provenance: false
+
+      - name: Build (smoke test, no push)
+        if: steps.pushflag.outputs.push != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          platforms: ${{ matrix.platform }}
+          labels: ${{ steps.meta.outputs.labels }}
+          push: false
+          cache-from: type=gha,scope=${{ matrix.image }}-${{ matrix.platform }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}-${{ matrix.platform }}
+          provenance: false
+
+      - name: Export digest
+        if: steps.pushflag.outputs.push == 'true'
+        run: |
+          mkdir -p "${{ runner.temp }}/digests/${{ matrix.image }}"
+          digest='${{ steps.build.outputs.digest }}'
+          touch "${{ runner.temp }}/digests/${{ matrix.image }}/${digest#sha256:}"
+
+      - name: Upload digest
+        if: steps.pushflag.outputs.push == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: digests-${{ matrix.image }}-${{ matrix.platform == 'linux/amd64' && 'amd64' || 'arm64' }}
+          path: ${{ runner.temp }}/digests/${{ matrix.image }}/*
+          if-no-files-found: error
+          retention-days: 1
+
+  # ── Stage 2: assemble multi-arch manifest list ──────────────────────
+  merge:
+    name: merge manifest (${{ matrix.image }})
+    needs: build
+    if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.push)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: dring-api
+          - image: dring-web
+    steps:
+      - name: Download digests
+        uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digests-${{ matrix.image }}-*
+          merge-multiple: true
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Compute tags
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ secrets.DOCKERHUB_USERNAME }}/${{ matrix.image }}
+          tags: |
+            type=raw,value=latest,enable=${{ github.ref == format('refs/heads/{0}', 'main') }}
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,format=short,prefix=sha-
+            type=raw,value=manual-${{ github.run_id }},enable=${{ github.event_name == 'workflow_dispatch' }}
+
+      - name: Create multi-arch manifest
+        working-directory: ${{ runner.temp }}/digests
+        run: |
+          # shellcheck disable=SC2046
+          docker buildx imagetools create \
+            $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
+            $(printf '${{ secrets.DOCKERHUB_USERNAME }}/${{ matrix.image }}@sha256:%s ' *)
+
+      - name: Inspect published image
+        run: |
+          docker buildx imagetools inspect \
+            "${{ secrets.DOCKERHUB_USERNAME }}/${{ matrix.image }}:${{ steps.meta.outputs.version }}"

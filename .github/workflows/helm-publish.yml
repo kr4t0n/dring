@@ -1,0 +1,108 @@
+name: helm-publish
+
+# Publish the dring Helm chart to a GitHub Pages-served repo at
+#   https://<owner>.github.io/<repo>/helm/
+# (i.e. the `helm/` subfolder of the `gh-pages` branch).
+#
+# Trigger: any push to main that touches `helm/**` or this workflow.
+# Bumping `helm/dring/Chart.yaml`'s `version:` is the natural release
+# action — `helm package` refuses to overwrite an existing tarball of
+# the same `name-version`, keeping re-runs harmless and idempotent.
+#
+# Manual `workflow_dispatch` is wired up for ad-hoc rebuilds / index
+# regeneration without a code change.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'helm/**'
+      - '.github/workflows/helm-publish.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write   # required to push commits to gh-pages
+
+concurrency:
+  group: gh-pages-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.17.0
+
+      - name: Lint Helm chart
+        run: |
+          helm lint helm/dring \
+            --set externalDatabase.url='postgresql://user:pass@pg:5432/dring' \
+            --set auth.jwtSecret='lint-only-placeholder-secret-at-least-32-chars' \
+            --set objectStore.endpoint='http://s3:9000' \
+            --set objectStore.accessKey='lint-key' \
+            --set objectStore.secretKey='lint-secret'
+
+      - name: Checkout or initialize gh-pages
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git init pages
+          cd pages
+          git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
+            git fetch --depth=1 origin gh-pages
+            git checkout -B gh-pages FETCH_HEAD
+          else
+            git checkout --orphan gh-pages
+          fi
+
+      - name: Package & (re)index the chart under /helm
+        env:
+          REPO_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/helm
+        run: |
+          set -euo pipefail
+          mkdir -p pages/helm
+
+          # `helm package` writes `<name>-<version>.tgz` and skips/guards
+          # releasing until Chart.yaml's `version:` is bumped. Check first
+          # so re-running without a version bump stays idempotent and never
+          # overwrites an already-published immutable tarball.
+          CHART_VERSION=$(awk '/^version:/ { print $2; exit }' helm/dring/Chart.yaml | tr -d '"'\''')
+          TARBALL="pages/helm/dring-${CHART_VERSION}.tgz"
+          if [ -f "$TARBALL" ]; then
+            echo "dring-${CHART_VERSION}.tgz already exists — preserving immutable tarball"
+          else
+            helm package helm/dring --destination pages/helm
+          fi
+
+          if [ -f pages/helm/index.yaml ]; then
+            helm repo index pages/helm \
+              --url "$REPO_URL" \
+              --merge pages/helm/index.yaml
+          else
+            helm repo index pages/helm --url "$REPO_URL"
+          fi
+
+          echo "Repo URL : $REPO_URL"
+          echo "Tarballs :"
+          ls -1 pages/helm/*.tgz || true
+
+      - name: Commit & push to gh-pages
+        working-directory: pages
+        run: |
+          git config user.name  'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add helm
+          if git diff --staged --quiet; then
+            echo "no chart changes — nothing to publish"
+            exit 0
+          fi
+          git commit -m "chore(helm): publish chart from ${GITHUB_SHA::7}"
+          git push origin gh-pages

@@ -42,7 +42,7 @@ export function registerAuthRoutes(
 
     reply.setCookie(config.SESSION_COOKIE_NAME, token, {
       httpOnly: true,
-      sameSite: 'lax',
+      sameSite: config.COOKIE_SAME_SITE,
       secure: config.COOKIE_SECURE,
       path: '/',
       maxAge: 60 * 60 * 24 * 7,
@@ -59,7 +59,11 @@ export function registerAuthRoutes(
   });
 
   app.post('/api/auth/logout', async (_request, reply) => {
-    reply.clearCookie(config.SESSION_COOKIE_NAME, { path: '/' });
+    reply.clearCookie(config.SESSION_COOKIE_NAME, {
+      path: '/',
+      sameSite: config.COOKIE_SAME_SITE,
+      secure: config.COOKIE_SECURE,
+    });
     return reply.send({ ok: true });
   });
 

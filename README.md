@@ -112,11 +112,17 @@ See `.env.example` for the complete list:
 
 - `DATABASE_URL`: PostgreSQL connection string
 - `API_PORT`, `API_HOST`, `CORS_ORIGIN`: Fastify API binding and CORS origin
-- `JWT_SECRET`, `SESSION_COOKIE_NAME`, `COOKIE_SECURE`: HTTP-only JWT cookie settings
+- `JWT_SECRET`, `SESSION_COOKIE_NAME`, `COOKIE_SECURE`, `COOKIE_SAME_SITE`: HTTP-only JWT cookie settings (`COOKIE_SAME_SITE=none` with `COOKIE_SECURE=true` for cross-site domains such as `*.ts.net`)
+- `ADMIN_EMAIL`, `ADMIN_PASSWORD`: Optional production bootstrap admin credentials (inserted only on first boot when `users` is empty in non-development mode)
 - `S3_ENDPOINT`: Internal S3 endpoint used by the API (`http://s3:9000` in Docker)
 - `S3_PUBLIC_ENDPOINT`: Browser-reachable S3 endpoint used when signing presigned GET URLs (`http://localhost:9000` in local Docker)
 - `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_FORCE_PATH_STYLE`, `S3_PRESIGN_TTL_SECONDS`: S3 credentials and presign config
-- `VITE_API_BASE_URL`: API base URL consumed by the Vite SPA
+- `VITE_API_BASE_URL` / `DRING_API_URL`: Build-time (`VITE_API_BASE_URL`) or container-runtime (`DRING_API_URL`, injected into `/config.js`) API base URL consumed by the Vite SPA
+
+## Deployment (Docker Hub & Helm)
+
+- **Multi-arch container images (`.github/workflows/docker-publish.yml`)**: Builds `deploy/api.Dockerfile` (`<user>/dring-api`) and `deploy/web.Dockerfile` (`<user>/dring-web`) natively on `linux/amd64` + `linux/arm64` runners and merges them into multi-arch Docker Hub manifest lists on pushes to `main`, `v*` tags, or manual `workflow_dispatch`. Requires `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` repository secrets.
+- **Helm chart (`helm/dring/`) & publishing (`.github/workflows/helm-publish.yml`)**: Deploys `dring-api` and `dring-web` onto Kubernetes against external PostgreSQL and S3-compatible storage (with a ready-to-use Tailscale example in `helm/dring/examples/values.tailscale.yaml`). Pushing chart updates with a bumped `version:` in `helm/dring/Chart.yaml` publishes the `.tgz` and updates `index.yaml` on the `gh-pages` branch under `/helm/`. See [`helm/dring/README.md`](helm/dring/README.md) for install and values docs.
 
 ## Project Structure
 
@@ -125,11 +131,13 @@ dring/
 ├── apps/
 │   ├── api/                 # Fastify TypeScript API, Drizzle ORM, S3 service, analytics, CLI tools
 │   └── web/                 # Vite React SPA, nodex Mono Editorial tokens & components, role workspaces
+├── deploy/                  # Production multi-stage Dockerfiles, nginx config, runtime config entrypoint
+├── helm/dring/              # Kubernetes Helm chart (API + Web Deployments, Services, split Ingresses)
 ├── packages/
 │   └── shared/              # Shared Zod schemas, domain enums, rubric definitions, DTO types
 ├── docker-compose.yml       # Local dev stack (Postgres 16, RustFS S3, API, Web)
 ├── docker-compose.test.yml  # Isolated ephemeral Docker integration test stack
-├── .github/workflows/ci.yml # GitHub Actions CI pipeline
+├── .github/workflows/       # CI (`ci.yml`), multi-arch Docker publish, GitHub Pages Helm chart publish
 ├── AGENTS.md                # Architecture & contributor guidance for AI agents
 └── README.md
 ```

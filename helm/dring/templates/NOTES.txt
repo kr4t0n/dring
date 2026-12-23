@@ -1,0 +1,46 @@
+dring is starting up. On first boot the API pod applies Drizzle migrations,
+ensures the configured S3 bucket exists, and (if configured on an empty DB)
+bootstraps the initial admin account.
+
+──────────────────────────────────────────────────────────────────────
+Reach the arena
+──────────────────────────────────────────────────────────────────────
+
+{{- if .Values.ingress.enabled }}
+{{- if and .Values.web.enabled .Values.ingress.web.host }}
+  Web: http{{ if .Values.ingress.web.tls.enabled }}s{{ end }}://{{ .Values.ingress.web.host }}{{ .Values.ingress.web.path }}
+{{- end }}
+{{- if and .Values.api.enabled .Values.ingress.api.host }}
+  API: http{{ if .Values.ingress.api.tls.enabled }}s{{ end }}://{{ .Values.ingress.api.host }}{{ .Values.ingress.api.path }}
+{{- end }}
+{{- else }}
+  Both Services are ClusterIP. Port-forward to test:
+
+    kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ include "dring.web.fullname" . }} 5173:{{ .Values.web.service.port }} &
+    kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ include "dring.api.fullname" . }} 4000:{{ .Values.api.service.port }} &
+
+  Then open http://localhost:5173 — the SPA derives the API URL from the
+  current hostname on port 4000 when `web.config.apiUrl` is empty.
+  (Remember to set `auth.cookieSecure=false` when testing over plain HTTP.)
+{{- end }}
+
+{{- if or .Values.auth.adminPassword .Values.auth.existingSecret }}
+
+──────────────────────────────────────────────────────────────────────
+Bootstrap admin account (created only when the users table is empty)
+──────────────────────────────────────────────────────────────────────
+
+  email:    {{ .Values.auth.adminEmail }}
+  password: <value of ADMIN_PASSWORD / auth.adminPassword>
+{{- end }}
+
+──────────────────────────────────────────────────────────────────────
+Object storage reminder
+──────────────────────────────────────────────────────────────────────
+
+  Internal endpoint : {{ .Values.objectStore.endpoint }}
+  Public endpoint   : {{ default .Values.objectStore.endpoint .Values.objectStore.publicEndpoint }}
+  Bucket            : {{ .Values.objectStore.bucket }}
+
+  Make sure browsers loading slide previews can reach `publicEndpoint`
+  directly (AWS SigV4 presigned GET URLs are signed against it).

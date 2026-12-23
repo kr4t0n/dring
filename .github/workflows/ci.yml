@@ -110,3 +110,30 @@ jobs:
 
       - name: Run unit and integration test suite
         run: pnpm test
+
+  helm-lint:
+    name: Helm Chart Lint & Template
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.17.0
+
+      - name: Lint and render Helm chart
+        run: |
+          helm lint helm/dring \
+            --set externalDatabase.url='postgresql://user:pass@pg:5432/dring' \
+            --set auth.jwtSecret='ci-only-placeholder-secret-at-least-32-chars' \
+            --set objectStore.endpoint='http://s3:9000' \
+            --set objectStore.accessKey='ci-key' \
+            --set objectStore.secretKey='ci-secret'
+          helm template dring helm/dring \
+            --set externalDatabase.url='postgresql://user:pass@pg:5432/dring' \
+            --set auth.jwtSecret='ci-only-placeholder-secret-at-least-32-chars' \
+            --set objectStore.endpoint='http://s3:9000' \
+            --set objectStore.accessKey='ci-key' \
+            --set objectStore.secretKey='ci-secret' > /dev/null
+          helm template dring helm/dring -f helm/dring/examples/values.tailscale.yaml > /dev/null

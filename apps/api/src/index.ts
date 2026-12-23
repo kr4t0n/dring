@@ -1,7 +1,12 @@
+import type { UserRole } from '@dring/shared';
 import { buildApp } from './app.js';
 import { seedDatabase } from './cli/seed.js';
 import { runMigrations } from './db/migrate.js';
-import { users } from './db/schema.js';
+import { userRoles, users } from './db/schema.js';
+import { ensureDefaultSlidesRubric } from './services/ingest.js';
+import { hashPassword } from './services/password.js';
+
+const BOOTSTRAP_ADMIN_ROLES: UserRole[] = ['admin', 'viewer', 'reviewer', 'annotator'];
 
 async function main() {
   const { app, config, dbConn, s3 } = await buildApp();
@@ -14,6 +19,30 @@ async function main() {
       if (existing.length === 0) {
         const summary = await seedDatabase(dbConn.db, s3);
         app.log.info({ summary }, 'Auto-seeded empty development database');
+      }
+    } else {
+      await ensureDefaultSlidesRubric(dbConn.db);
+
+      if (config.ADMIN_EMAIL && config.ADMIN_PASSWORD) {
+        const existing = await dbConn.db.select({ id: users.id }).from(users).limit(1);
+        if (existing.length === 0) {
+          const passwordHash = await hashPassword(config.ADMIN_PASSWORD);
+          const [created] = await dbConn.db
+            .insert(users)
+            .values({
+              email: config.ADMIN_EMAIL,
+              name: 'Admin',
+              passwordHash,
+              isActive: true,
+            })
+            .returning({ id: users.id, email: users.email });
+          if (created) {
+            await dbConn.db
+              .insert(userRoles)
+              .values(BOOTSTRAP_ADMIN_ROLES.map((role) => ({ userId: created.id, role })));
+            app.log.info({ email: created.email }, 'Bootstrapped initial admin user');
+          }
+        }
       }
     }
 

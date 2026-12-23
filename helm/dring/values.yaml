@@ -1,0 +1,234 @@
+# ─────────────────────────────────────────────────────────────────────
+# dring Helm chart values
+#
+# Deploys the dring application tier — `dring-api` (Fastify REST API
+# with Drizzle ORM + S3 presigning) and `dring-web` (React SPA on
+# nginx). PostgreSQL and S3-compatible object storage (AWS S3 / R2 /
+# MinIO / RustFS) are required external dependencies and are NOT
+# bundled by this chart.
+# ─────────────────────────────────────────────────────────────────────
+
+nameOverride: ""
+fullnameOverride: ""
+
+# Common labels applied to every object the chart renders.
+commonLabels: {}
+# Common annotations applied to every object the chart renders.
+commonAnnotations: {}
+
+# ─── Image registry shared by both components ────────────────────────
+image:
+  registry: docker.io
+  pullPolicy: IfNotPresent
+  # Empty falls back to .Chart.AppVersion (set in Chart.yaml).
+  tag: ""
+
+imagePullSecrets: []
+# - name: my-registry-creds
+
+# ─── External PostgreSQL database (required) ─────────────────────────
+# Wire either:
+#   1. Inline `url` → stored in the chart-managed Secret, or
+#   2. `existingSecret` → reference a Secret managed out-of-band.
+externalDatabase:
+  url: ""
+  existingSecret: ""
+  existingSecretKey: "DATABASE_URL"
+
+# ─── Object store — S3 / R2 / MinIO / RustFS (required) ──────────────
+# Slide preview images and source files live in an S3-compatible bucket.
+# Notice the dual-endpoint design:
+#   - `endpoint`: internal S3 URL used by the API pod for Head/PutObject.
+#   - `publicEndpoint`: browser-reachable S3 URL used when signing
+#     presigned GET URLs so AWS SigV4 Host headers match the browser's
+#     request URL. Leave empty when `endpoint` is already browser-reachable.
+objectStore:
+  endpoint: ""
+  publicEndpoint: ""
+  bucket: "dring-artifacts"
+  region: "us-east-1"
+  forcePathStyle: true
+  presignTtlSeconds: 900
+  accessKey: ""
+  secretKey: ""
+  existingSecret: ""
+  existingSecretAccessKeyKey: "S3_ACCESS_KEY_ID"
+  existingSecretSecretKeyKey: "S3_SECRET_ACCESS_KEY"
+
+# ─── Auth / session cookies / bootstrap admin ────────────────────────
+# Inline values land in the chart-managed Secret, or point
+# `auth.existingSecret` at a pre-created Secret holding JWT_SECRET
+# (and optionally ADMIN_PASSWORD).
+auth:
+  jwtSecret: ""                     # 32+ random bytes; required unless existingSecret is set
+  sessionCookieName: "dring_session"
+  cookieSecure: true                # set false only for plain-HTTP local/port-forward testing
+  # Use "none" (with cookieSecure: true) when web and API are served from
+  # cross-site domains (for example two *.ts.net Tailscale hosts).
+  cookieSameSite: "lax"
+  # Comma-separated allowed browser origins. When empty and ingress.web.host
+  # is configured, defaults automatically to http(s)://<ingress.web.host>.
+  corsOrigin: ""
+  # Optional initial admin account created automatically on first boot
+  # ONLY when the `users` table is empty.
+  adminEmail: "admin@dring.local"
+  adminPassword: ""
+  existingSecret: ""
+  existingSecretJwtKey: "JWT_SECRET"
+  existingSecretAdminPasswordKey: "ADMIN_PASSWORD"
+
+# ─── API server ──────────────────────────────────────────────────────
+api:
+  enabled: true
+  replicaCount: 1
+
+  image:
+    repository: kr4t0n/dring-api
+    # Empty falls back to `image.tag` then `.Chart.AppVersion`.
+    tag: ""
+
+  containerPort: 4000
+
+  service:
+    type: ClusterIP
+    port: 4000
+    annotations: {}
+
+  extraEnv: []
+  extraEnvFrom: []
+
+  resources:
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+    requests:
+      cpu: 100m
+      memory: 256Mi
+
+  # Fastify binds /health only after Drizzle migrations and S3 bucket
+  # verification complete on boot.
+  livenessProbe:
+    httpGet:
+      path: /health
+      port: http
+    initialDelaySeconds: 20
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 6
+
+  readinessProbe:
+    httpGet:
+      path: /health
+      port: http
+    initialDelaySeconds: 5
+    periodSeconds: 5
+    timeoutSeconds: 3
+    failureThreshold: 3
+
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+
+  podSecurityContext:
+    fsGroup: 1000
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+    runAsNonRoot: true
+    runAsUser: 1000
+
+# ─── Web SPA ─────────────────────────────────────────────────────────
+web:
+  enabled: true
+  replicaCount: 1
+
+  # Built FROM nginx:alpine with the Vite SPA bundle and a
+  # /docker-entrypoint.d/40-dring-runtime-config.sh hook that renders
+  # DRING_API_URL into /config.js at container start (no rebuild needed).
+  image:
+    repository: kr4t0n/dring-web
+    tag: ""
+
+  containerPort: 80
+
+  service:
+    type: ClusterIP
+    port: 80
+    annotations: {}
+
+  # Runtime config injected into /config.js at container start.
+  # Empty falls back to VITE_API_BASE_URL (if baked at build time),
+  # then `<window.location.protocol>//<window.location.hostname>:4000`.
+  config:
+    apiUrl: ""                      # e.g. https://dring-api.example.com
+
+  extraEnv: []
+  extraEnvFrom: []
+
+  resources:
+    limits:
+      cpu: 200m
+      memory: 128Mi
+    requests:
+      cpu: 10m
+      memory: 32Mi
+
+  livenessProbe:
+    httpGet:
+      path: /
+      port: http
+    initialDelaySeconds: 5
+    periodSeconds: 10
+
+  readinessProbe:
+    httpGet:
+      path: /
+      port: http
+    initialDelaySeconds: 5
+    periodSeconds: 5
+
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+
+  podSecurityContext: {}
+  # The stock nginx:alpine entrypoint binds :80 and chowns /var/cache/nginx
+  # before dropping privileges to UID 101 for workers, so we keep default
+  # capabilities while disabling privilege escalation. For `restricted` PSA
+  # clusters, swap web.image to an nginxinc/nginx-unprivileged derivative
+  # listening on containerPort: 8080 with runAsNonRoot: true / runAsUser: 101.
+  securityContext:
+    allowPrivilegeEscalation: false
+
+# ─── Ingress ─────────────────────────────────────────────────────────
+# Renders one Ingress per service (web, api) when its host is set so
+# Tailscale operator devices, TLS Secrets, and annotations stay cleanly
+# separated.
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  # cert-manager.io/cluster-issuer: letsencrypt
+
+  web:
+    host: dring.example.com
+    path: /
+    pathType: Prefix
+    tls:
+      enabled: false
+      secretName: ""
+
+  api:
+    host: ""
+    path: /
+    pathType: Prefix
+    tls:
+      enabled: false
+      secretName: ""

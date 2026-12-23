@@ -1,0 +1,84 @@
+{{- /*
+Renders one Ingress object PER service (web, api) when its host is set.
+Kept separate (mirroring argus) so:
+  1. Tailscale Kubernetes operator maps one Ingress -> one tailnet device
+     (named from tls.hosts[0]), preserving split web/api hosts.
+  2. Per-service TLS Secrets and ingress annotations stay decoupled.
+*/}}
+{{- if .Values.ingress.enabled -}}
+{{- $ann := merge .Values.ingress.annotations .Values.commonAnnotations -}}
+
+{{- if and .Values.web.enabled .Values.ingress.web.host }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "dring.web.fullname" . }}
+  labels:
+    {{- include "dring.labels" . | nindent 4 }}
+  {{- with $ann }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- if .Values.ingress.className }}
+  ingressClassName: {{ .Values.ingress.className | quote }}
+  {{- end }}
+  rules:
+    - host: {{ .Values.ingress.web.host | quote }}
+      http:
+        paths:
+          - path: {{ .Values.ingress.web.path }}
+            pathType: {{ .Values.ingress.web.pathType }}
+            backend:
+              service:
+                name: {{ include "dring.web.fullname" . }}
+                port:
+                  name: http
+  {{- if .Values.ingress.web.tls.enabled }}
+  tls:
+    - hosts:
+        - {{ .Values.ingress.web.host | quote }}
+      {{- if .Values.ingress.web.tls.secretName }}
+      secretName: {{ .Values.ingress.web.tls.secretName | quote }}
+      {{- end }}
+  {{- end }}
+{{- end }}
+
+{{- if and .Values.api.enabled .Values.ingress.api.host }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "dring.api.fullname" . }}
+  labels:
+    {{- include "dring.labels" . | nindent 4 }}
+  {{- with $ann }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- if .Values.ingress.className }}
+  ingressClassName: {{ .Values.ingress.className | quote }}
+  {{- end }}
+  rules:
+    - host: {{ .Values.ingress.api.host | quote }}
+      http:
+        paths:
+          - path: {{ .Values.ingress.api.path }}
+            pathType: {{ .Values.ingress.api.pathType }}
+            backend:
+              service:
+                name: {{ include "dring.api.fullname" . }}
+                port:
+                  name: http
+  {{- if .Values.ingress.api.tls.enabled }}
+  tls:
+    - hosts:
+        - {{ .Values.ingress.api.host | quote }}
+      {{- if .Values.ingress.api.tls.secretName }}
+      secretName: {{ .Values.ingress.api.tls.secretName | quote }}
+      {{- end }}
+  {{- end }}
+{{- end }}
+{{- end }}

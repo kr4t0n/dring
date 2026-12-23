@@ -1,0 +1,31 @@
+apiVersion: v2
+name: dring
+description: |
+  dring (Design Arena) — internal blind pairwise evaluation platform for
+  comparing model-generated design artifacts. This chart deploys the
+  control plane (Fastify API + React web SPA). PostgreSQL and
+  S3-compatible object storage (AWS S3, Cloudflare R2, MinIO, RustFS)
+  are intentionally NOT bundled — point at your own managed or
+  in-cluster instances via `externalDatabase` and `objectStore`.
+type: application
+
+# Chart version is independent of the app it ships. Bump this field to
+# publish a new release via `.github/workflows/helm-publish.yml`.
+version: 0.1.0
+
+# App version tracks the default Docker image tag pulled when image.tag
+# is left empty.
+appVersion: "0.1.0"
+
+home: https://github.com/kr4t0n/dring
+sources:
+  - https://github.com/kr4t0n/dring
+keywords:
+  - dring
+  - design-arena
+  - evaluation
+  - slides
+  - benchmark
+maintainers:
+  - name: kr4t0n
+    url: https://github.com/kr4t0n

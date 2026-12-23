@@ -1,10 +1,8 @@
-@layer base, nx-components, components, utilities;
+@layer tw-base, nx-components, tw-components, tw-utilities;
 
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@layer tw-base {
+  @tailwind base;
 
-@layer base {
   html,
   body {
     background-color: var(--nx-bg);
@@ -13,4 +11,18 @@
     font-size: var(--nx-type-body-size);
     line-height: var(--nx-type-body-lineHeight);
   }
+}
+
+/* Give interactive form fields slightly crisper contrast than passive card rules
+   while staying strictly within canonical Mono Editorial tokens. */
+:root {
+  --nx-fieldBorder: var(--nx-markQuiet);
+}
+
+@layer tw-components {
+  @tailwind components;
+}
+
+@layer tw-utilities {
+  @tailwind utilities;
 }

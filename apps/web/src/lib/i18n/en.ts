@@ -210,6 +210,12 @@ export const en = {
   'workspace.saveDraft': 'Save Draft',
   'workspace.saveAndNextPair': 'Save & Next Pair',
   'workspace.submitCompletedTicket': 'Submit Completed Ticket',
+  'workspace.fieldRequired': 'Required',
+  'workspace.rationaleFieldName': 'Rationale Note',
+  'workspace.rationaleRequiredError': 'Please provide a rationale note before continuing.',
+  'workspace.validationTitle': 'Complete required fields',
+  'workspace.validationBody': 'Select a rating before continuing: {fields}.',
+  'workspace.fieldListSeparator': ', ',
 
   // Review Queue
   'review.kicker': 'Quality Assurance · Blind Review',

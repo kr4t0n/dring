@@ -78,9 +78,12 @@ export function AnnotateWorkspacePage() {
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [submitSuccess, setSubmitSuccess] = useState(false);
+  const [showValidation, setShowValidation] = useState(false);
 
   const itemStartTimeRef = useRef<number>(Date.now());
   const debounceTimerRef = useRef<number | null>(null);
+  const draftsRef = useRef<Record<string, DraftFormState>>(drafts);
+  draftsRef.current = drafts;
 
   const workspace = workspaceQuery.data;
   const items = workspace?.items ?? [];
@@ -103,9 +106,10 @@ export function AnnotateWorkspacePage() {
     });
   }, [workspace]);
 
-  // Reset per-item stopwatch when switching items
+  // Reset per-item stopwatch and validation state when switching items
   useEffect(() => {
     itemStartTimeRef.current = Date.now();
+    setShowValidation(false);
   }, [activeIndex, ticketId]);
 
   const saveMutation = useMutation({
@@ -126,10 +130,10 @@ export function AnnotateWorkspacePage() {
     },
     onMutate: () => {
       setSaveState('saving');
-      setErrorMessage(null);
     },
     onSuccess: (_res, vars) => {
       setSaveState('saved');
+      setErrorMessage(null);
       const elapsed = Math.max(0, Date.now() - itemStartTimeRef.current);
       itemStartTimeRef.current = Date.now();
       setDrafts((prev) => {
@@ -147,6 +151,9 @@ export function AnnotateWorkspacePage() {
     },
   });
 
+  const saveMutateRef = useRef(saveMutation.mutate);
+  saveMutateRef.current = saveMutation.mutate;
+
   const scheduleSave = useCallback(
     (itemId: string, nextDraft: DraftFormState) => {
       if (!isEditable || !nextDraft.rawOverallChoice) return;
@@ -154,10 +161,10 @@ export function AnnotateWorkspacePage() {
         window.clearTimeout(debounceTimerRef.current);
       }
       debounceTimerRef.current = window.setTimeout(() => {
-        saveMutation.mutate({ itemId, draft: nextDraft });
+        saveMutateRef.current({ itemId, draft: nextDraft });
       }, 450);
     },
-    [isEditable, saveMutation],
+    [isEditable],
   );
 
   useEffect(() => {
@@ -195,12 +202,11 @@ export function AnnotateWorkspacePage() {
     (updater: (prev: DraftFormState) => DraftFormState) => {
       if (!currentItem || !isEditable) return;
       const itemId = currentItem.ticketItemId;
-      setDrafts((prev) => {
-        const base = prev[itemId] ?? initialDraftFromItem(currentItem);
-        const updated = updater(base);
-        scheduleSave(itemId, updated);
-        return { ...prev, [itemId]: updated };
-      });
+      const base = draftsRef.current[itemId] ?? initialDraftFromItem(currentItem);
+      const updated = updater(base);
+      draftsRef.current = { ...draftsRef.current, [itemId]: updated };
+      setDrafts((prev) => ({ ...prev, [itemId]: updated }));
+      scheduleSave(itemId, updated);
     },
     [currentItem, isEditable, scheduleSave],
   );
@@ -262,6 +268,47 @@ export function AnnotateWorkspacePage() {
 
   const completedCount = items.filter(isItemComplete).length;
   const currentDraft = drafts[currentItem.ticketItemId] ?? initialDraftFromItem(currentItem);
+
+  const missingDimensions = workspace.rubric.dimensions
+    .filter((dim) => dim.required && currentDraft.rawDimensionScores[dim.key] === undefined)
+    .map((dim) => ({
+      key: dim.key,
+      label: tRubricDimension(dim.key, dim.label, dim.description).label,
+    }));
+  const missingOverall = !currentDraft.rawOverallChoice;
+  const missingNote = workspace.rubric.requireNote && currentDraft.note.trim().length === 0;
+  const missingFieldLabels = [
+    ...missingDimensions.map((d) => d.label),
+    ...(missingOverall ? [t('workspace.overallPreference')] : []),
+    ...(missingNote ? [t('workspace.rationaleFieldName')] : []),
+  ];
+  const isCurrentItemComplete = missingFieldLabels.length === 0;
+
+  async function handleSaveAndNext() {
+    if (!currentItem) return;
+    if (!isEditable) {
+      setActiveIndex((i) => Math.min(i + 1, items.length - 1));
+      return;
+    }
+    if (!isCurrentItemComplete) {
+      setShowValidation(true);
+      return;
+    }
+    setShowValidation(false);
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    try {
+      await saveMutation.mutateAsync({
+        itemId: currentItem.ticketItemId,
+        draft: currentDraft,
+      });
+      setActiveIndex((i) => Math.min(i + 1, items.length - 1));
+    } catch {
+      // Save error is displayed via saveMutation.onError
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -471,17 +518,31 @@ export function AnnotateWorkspacePage() {
             {workspace.rubric.dimensions.map((dim) => {
               const localizedDim = tRubricDimension(dim.key, dim.label, dim.description);
               const selectedScore = currentDraft.rawDimensionScores[dim.key];
+              const isDimMissing = showValidation && dim.required && selectedScore === undefined;
               return (
-                <div key={dim.key} className="space-y-2 border-b border-grid pb-4">
+                <div
+                  key={dim.key}
+                  className={[
+                    'space-y-2 border-b pb-4 transition-colors duration-control',
+                    isDimMissing ? 'border-ink' : 'border-grid',
+                  ].join(' ')}
+                >
                   <div className="flex items-baseline justify-between gap-2">
                     <span className="text-[12px] font-bold text-ink">
                       {localizedDim.label}
                       {dim.required && <span className="ml-1 text-muted">*</span>}
                     </span>
-                    <span className="text-[10px] uppercase tracking-[0.08em] text-muted">
+                    <span
+                      className={[
+                        'text-[10px] uppercase tracking-[0.08em]',
+                        isDimMissing ? 'font-bold text-ink' : 'text-muted',
+                      ].join(' ')}
+                    >
                       {selectedScore !== undefined
                         ? tRelativeScore(selectedScore).label
-                        : t('common.unscored')}
+                        : isDimMissing
+                          ? t('workspace.fieldRequired')
+                          : t('common.unscored')}
                     </span>
                   </div>
                   <p className="text-[11px] text-muted">{localizedDim.description}</p>
@@ -512,7 +573,9 @@ export function AnnotateWorkspacePage() {
                             'rounded-pill border py-1.5 text-[11px] font-semibold transition-colors duration-control disabled:opacity-50',
                             active
                               ? 'border-ink bg-ink text-paper'
-                              : 'border-grid bg-paper text-ink hover:border-ink',
+                              : isDimMissing
+                                ? 'border-dashed border-ink bg-paper text-ink'
+                                : 'border-grid bg-paper text-ink hover:border-ink',
                           ].join(' ')}
                         >
                           {tRelativeScore(opt.value).short}
@@ -533,9 +596,16 @@ export function AnnotateWorkspacePage() {
               <span className="text-[12px] font-bold uppercase tracking-[0.06em] text-ink">
                 {t('workspace.overallPreference')} *
               </span>
-              <span className="text-[10.5px] text-muted">
-                {t('workspace.shortcuts')} <Kbd>1</Kbd>–<Kbd>4</Kbd>
-              </span>
+              <div className="flex items-center gap-3">
+                {showValidation && missingOverall && (
+                  <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-ink">
+                    {t('workspace.fieldRequired')}
+                  </span>
+                )}
+                <span className="text-[10.5px] text-muted">
+                  {t('workspace.shortcuts')} <Kbd>1</Kbd>–<Kbd>4</Kbd>
+                </span>
+              </div>
             </div>
 
             <div
@@ -559,7 +629,9 @@ export function AnnotateWorkspacePage() {
                       'flex items-center justify-between rounded-pill border px-4 py-2.5 text-[12px] font-semibold transition-colors duration-control disabled:opacity-50',
                       active
                         ? 'border-ink bg-ink text-paper'
-                        : 'border-grid bg-paper text-ink hover:border-ink',
+                        : showValidation && missingOverall
+                          ? 'border-dashed border-ink bg-paper text-ink'
+                          : 'border-grid bg-paper text-ink hover:border-ink',
                     ].join(' ')}
                   >
                     <span>{tChoice(opt.value)}</span>
@@ -583,11 +655,20 @@ export function AnnotateWorkspacePage() {
             rows={3}
             disabled={!isEditable}
             value={currentDraft.note}
+            error={showValidation && missingNote ? t('workspace.rationaleRequiredError') : undefined}
             count={`${currentDraft.note.length} / 4000`}
             onChange={(e) =>
               updateCurrentDraft((prev) => ({ ...prev, note: e.target.value }))
             }
           />
+
+          {showValidation && missingFieldLabels.length > 0 && (
+            <Alert severity="important" role="alert" title={t('workspace.validationTitle')}>
+              {t('workspace.validationBody', {
+                fields: missingFieldLabels.join(t('workspace.fieldListSeparator')),
+              })}
+            </Alert>
+          )}
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
             <Button
@@ -599,13 +680,17 @@ export function AnnotateWorkspacePage() {
             </Button>
 
             <div className="flex items-center gap-2">
-              {isEditable && currentDraft.rawOverallChoice && (
+              {isEditable && (
                 <Button
                   variant="outline"
-                  disabled={saveMutation.isPending}
-                  onClick={() =>
-                    saveMutation.mutate({ itemId: currentItem.ticketItemId, draft: currentDraft })
-                  }
+                  disabled={!currentDraft.rawOverallChoice || saveMutation.isPending}
+                  onClick={() => {
+                    if (debounceTimerRef.current !== null) {
+                      window.clearTimeout(debounceTimerRef.current);
+                      debounceTimerRef.current = null;
+                    }
+                    saveMutation.mutate({ itemId: currentItem.ticketItemId, draft: currentDraft });
+                  }}
                 >
                   {t('workspace.saveDraft')}
                 </Button>
@@ -613,14 +698,10 @@ export function AnnotateWorkspacePage() {
 
               {activeIndex < items.length - 1 ? (
                 <Button
-                  onClick={() => {
-                    if (isEditable && currentDraft.rawOverallChoice) {
-                      saveMutation.mutate({ itemId: currentItem.ticketItemId, draft: currentDraft });
-                    }
-                    setActiveIndex((i) => i + 1);
-                  }}
+                  disabled={saveMutation.isPending}
+                  onClick={() => void handleSaveAndNext()}
                 >
-                  {t('workspace.saveAndNextPair')}
+                  {isEditable ? t('workspace.saveAndNextPair') : t('workspace.nextPair')}
                 </Button>
               ) : (
                 isEditable && (

@@ -474,5 +474,20 @@ describe.skipIf(!SHOULD_RUN)('dring end-to-end API integration (Postgres + RustF
     expect(analytics.positionBias.overall.total).toBeGreaterThanOrEqual(12);
     expect(analytics.overview.approvedReviews).toBe(2);
     expect(analytics.overview.rejectedReviews).toBe(1);
+
+    // 9. Verify CORS preflight permits PUT and PATCH for cross-origin browser SPA requests
+    const preflightRes = await ctx.app.inject({
+      method: 'OPTIONS',
+      url: `/api/tickets/${ticket2Id}/items/${ws2Items[0]!.ticketItemId}/annotation`,
+      headers: {
+        origin: 'http://localhost:5173',
+        'access-control-request-method': 'PUT',
+        'access-control-request-headers': 'content-type',
+      },
+    });
+    expect(preflightRes.statusCode).toBe(204);
+    const allowMethods = String(preflightRes.headers['access-control-allow-methods'] ?? '');
+    expect(allowMethods).toContain('PUT');
+    expect(allowMethods).toContain('PATCH');
   });
 });

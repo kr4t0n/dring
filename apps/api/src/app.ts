@@ -34,6 +34,7 @@ export async function buildApp(options?: {
 
   await app.register(cors, {
     origin: config.CORS_ORIGIN.split(',').map((o) => o.trim()),
+    methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     credentials: true,
   });
 

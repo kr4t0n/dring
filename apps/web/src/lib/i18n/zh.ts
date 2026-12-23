@@ -204,6 +204,12 @@ export const zh: Record<TranslationKey, string> = {
   'workspace.saveDraft': '保存草稿',
   'workspace.saveAndNextPair': '保存并下一组',
   'workspace.submitCompletedTicket': '提交已完成工单',
+  'workspace.fieldRequired': '必填',
+  'workspace.rationaleFieldName': '评审理由',
+  'workspace.rationaleRequiredError': '请填写评审理由后再继续。',
+  'workspace.validationTitle': '请先完成必填项',
+  'workspace.validationBody': '请先完成以下必填项再继续：{fields}。',
+  'workspace.fieldListSeparator': '、',
 
   // Review Queue
   'review.kicker': '质量审核 · 盲审模式',

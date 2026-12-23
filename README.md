@@ -4,11 +4,11 @@
 
 ## Key Capabilities
 
-- **Blind Pairwise Evaluation**: Randomized Left/Right (`AB` / `BA`) ordering with zero model metadata leaked to annotators or reviewers.
+- **Blind Pairwise Evaluation**: Randomized Left/Right (`AB` / `BA`) ordering with zero model metadata leaked to annotators or reviewers, plus a full-viewport zoom/pan slide lightbox (`100%`–`400%` cursor-anchored zoom, drag pan, and Left/Right crop-preserving switcher).
 - **Match-to-Ticket Splitting**: Partitions canonical `match_pairs` into overlapped, position-swapped `tickets` with optional intra-annotator consistency checks.
 - **Multi-Dimensional Rubric**: Configurable per-dimension comparative rubric (default slides rubric: Visual Aesthetics, Layout & Hierarchy, Content Fidelity, Coherence & Flow) plus overall preference (`Left`, `Right`, `Tie`, `Both Bad`) and rationale notes.
 - **Review Loop (Approve / Reject)**: Reviewers inspect submitted tickets in blind orientation and approve or reject with item-level feedback (no label overrides; rejections increment ticket revision for re-annotation).
-- **Viewer Benchmarks & Gallery**: Bradley-Terry/Elo leaderboard with 95% bootstrap confidence intervals, pairwise win-rate matrix, domain/dimension breakdowns, and slide gallery with source file download.
+- **Viewer Benchmarks & Gallery**: Bradley-Terry/Elo leaderboard with 95% bootstrap confidence intervals, pairwise win-rate matrix, domain/dimension breakdowns, and prompt-stacked slide gallery with per-model × per-trial comparison and source file download.
 - **Admin Quality & Consistency Analytics**: Inter-annotator agreement (raw agreement, Cohen's kappa, Fleiss' kappa, Krippendorff's alpha), intra-annotator swap consistency, Left/Right position-bias audits, and labeling duration analytics.
 - **Bilingual UI (English & Simplified Chinese)**: Instant `EN` / `中文` switcher in the top navigation bar and sign-in screen, with browser-language auto-detection, `localStorage` persistence (`dring.locale`), and localized rubric/status/chart labels across all role workspaces.
 - **Mono Editorial Design System**: Built on `nodex` (`mono-editorial`) monochrome warm-paper tokens (`#F0EFEB` paper, `#1C1C1A` ink) so evaluated slide decks carry 100% of the visual color without UI color-cast bias.

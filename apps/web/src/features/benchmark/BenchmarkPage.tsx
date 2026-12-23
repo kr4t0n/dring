@@ -109,9 +109,6 @@ export function BenchmarkPage() {
           <h1 className="mt-1 text-[28px] font-bold tracking-[-0.025em] text-ink">
             Model Design Leaderboard
           </h1>
-          <p className="mt-1 text-[12px] text-muted">
-            Bradley-Terry MLE ratings on the Elo scale with 95% bootstrap confidence intervals, derived from blind human pairwise evaluations.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-end gap-3">
@@ -203,9 +200,6 @@ export function BenchmarkPage() {
           <section className="grid grid-cols-1 gap-grid-gap xl:grid-cols-12">
             <Card className="xl:col-span-7">
               <CardTitle>Bradley-Terry / Elo Standings</CardTitle>
-              <CardSubtitle>
-                Base scale centered at 1000 Elo; ties contribute 0.5 win credit; both-bad comparisons excluded from strength MLE.
-              </CardSubtitle>
               <CardBody className="mt-4 overflow-x-auto">
                 <Table>
                   <TableHeader>
@@ -251,9 +245,6 @@ export function BenchmarkPage() {
 
             <Card className="xl:col-span-5">
               <CardTitle>Elo 95% Confidence Intervals</CardTitle>
-              <CardSubtitle>
-                Capsule spans bootstrap lower to upper 95% Elo bound for each ranked model.
-              </CardSubtitle>
               <CardBody className="mt-2">
                 <RangeCapsules
                   data={eloCapsulesData}
@@ -277,9 +268,6 @@ export function BenchmarkPage() {
           <section className="grid grid-cols-1 gap-grid-gap xl:grid-cols-12">
             <Card className="xl:col-span-6">
               <CardTitle>Pairwise Win-Rate Matrix</CardTitle>
-              <CardSubtitle>
-                Percentage of decisive/tie comparisons won by the row model against the column model.
-              </CardSubtitle>
               <CardBody className="mt-2">
                 <MatrixHeat
                   features={data.winRateMatrix.models}
@@ -338,9 +326,6 @@ export function BenchmarkPage() {
 
             <Card className="xl:col-span-6">
               <CardTitle>Multi-Dimensional Design Profile</CardTitle>
-              <CardSubtitle>
-                Mean relative advantage per rubric dimension (−2 to +2). Drag any axis to brush and filter models.
-              </CardSubtitle>
               <CardBody className="mt-2">
                 {hasParallelReadings ? (
                   <ParallelCoords
@@ -451,9 +436,6 @@ export function BenchmarkPage() {
               <Rule />
               <Card>
                 <CardTitle>Same-Model Trial Variance</CardTitle>
-                <CardSubtitle>
-                  Pairwise evaluations comparing independent generation trials from the same model on identical prompts. High decisive rates indicate elevated output variance.
-                </CardSubtitle>
                 <CardBody className="mt-4 overflow-x-auto">
                   <Table>
                     <TableHeader>

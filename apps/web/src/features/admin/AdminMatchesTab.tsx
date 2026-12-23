@@ -196,9 +196,6 @@ export function AdminMatchesTab() {
     <div className="space-y-8">
       <Card>
         <CardTitle>Create Evaluation Match &amp; Split Tickets</CardTitle>
-        <CardSubtitle>
-          Generates canonical A/B pairs across selected domains &amp; models, partitions them into overlapped layered tickets with balanced AB/BA position swaps and intra-ticket consistency checks.
-        </CardSubtitle>
 
         <CardBody className="mt-4 space-y-5">
           {formError && (
@@ -395,7 +392,6 @@ export function AdminMatchesTab() {
       <section className="grid grid-cols-1 gap-grid-gap xl:grid-cols-12">
         <Card className="xl:col-span-4">
           <CardTitle>Evaluation Matches</CardTitle>
-          <CardSubtitle>Select a match to inspect tickets and assign annotators.</CardSubtitle>
           <CardBody className="mt-4">
             {(matchesQuery.data?.matches ?? []).length === 0 ? (
               <EmptyState title="No matches yet" hint="Create your first match above." />
@@ -434,11 +430,9 @@ export function AdminMatchesTab() {
 
         <Card className="xl:col-span-8">
           <CardTitle>{matchDetailQuery.data?.match.name ?? 'Select a Match'}</CardTitle>
-          <CardSubtitle>
-            {matchDetailQuery.data
-              ? `${matchDetailQuery.data.pairCount} canonical pairs · Overlap conflicts and self-review assignments are enforced server-side.`
-              : 'Ticket allocation & conflict-of-interest enforcement.'}
-          </CardSubtitle>
+          {matchDetailQuery.data && (
+            <CardSubtitle>{matchDetailQuery.data.pairCount} canonical pairs</CardSubtitle>
+          )}
 
           <CardBody className="mt-4">
             {!matchDetailQuery.data ? (

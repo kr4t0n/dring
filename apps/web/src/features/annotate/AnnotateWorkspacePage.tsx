@@ -11,7 +11,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { Alert } from '../../components/nodex/alert/component';
 import { Badge } from '../../components/nodex/badge/component';
 import { Button } from '../../components/nodex/button/component';
-import { Card, CardBody, CardSubtitle, CardTitle } from '../../components/nodex/card/component';
+import { Card, CardBody, CardTitle } from '../../components/nodex/card/component';
 import { Kbd } from '../../components/nodex/code/component';
 import { Details } from '../../components/nodex/details/component';
 import { Progress } from '../../components/nodex/progress/component';
@@ -420,7 +420,6 @@ export function AnnotateWorkspacePage() {
           currentItem.leftArtifact
             ? {
                 title: 'Side Left',
-                subtitle: 'Model identity hidden',
                 preview: currentItem.leftArtifact.preview,
                 highlighted: currentDraft.rawOverallChoice === 'left',
               }
@@ -430,7 +429,6 @@ export function AnnotateWorkspacePage() {
           currentItem.rightArtifact
             ? {
                 title: 'Side Right',
-                subtitle: 'Model identity hidden',
                 preview: currentItem.rightArtifact.preview,
                 highlighted: currentDraft.rawOverallChoice === 'right',
               }
@@ -441,12 +439,7 @@ export function AnnotateWorkspacePage() {
       {/* Multi-Dimensional Rubric & Overall Decision Dock */}
       <Card>
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <div>
-            <CardTitle>{workspace.rubric.name}</CardTitle>
-            <CardSubtitle>
-              Score each rubric dimension on the 5-point relative scale, then choose an overall winner.
-            </CardSubtitle>
-          </div>
+          <CardTitle>{workspace.rubric.name}</CardTitle>
           <span className="text-[9.5px] font-medium uppercase tracking-[0.08em] text-muted">
             L++ = Left Much Better · Tie = Equal · R++ = Right Much Better
           </span>

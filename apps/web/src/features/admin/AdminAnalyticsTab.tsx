@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { Alert } from '../../components/nodex/alert/component';
-import { Card, CardBody, CardSubtitle, CardTitle } from '../../components/nodex/card/component';
+import { Card, CardBody, CardTitle } from '../../components/nodex/card/component';
 import { DivergingBar } from '../../components/nodex/diverging-bar/component';
 import { EmptyState } from '../../components/nodex/empty-state/component';
 import { MatrixHeat } from '../../components/nodex/matrix-heat/component';
@@ -104,10 +104,7 @@ export function AdminAnalyticsTab() {
 
   return (
     <div className="space-y-8">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-grid pb-4">
-        <p className="max-w-xl text-[11px] text-muted">
-          Monitor inter-annotator reliability (Cohen&apos;s κ, Fleiss&apos; κ, Krippendorff&apos;s α), intra-annotator swap consistency, and Left/Right position bias.
-        </p>
+      <div className="flex flex-wrap items-end justify-end gap-4 border-b border-grid pb-4">
         <div className="flex flex-wrap items-end gap-3">
           <Select
             label="Domain"
@@ -198,9 +195,6 @@ export function AdminAnalyticsTab() {
           <section className="grid grid-cols-1 gap-grid-gap xl:grid-cols-12">
             <Card className="xl:col-span-5">
               <CardTitle>Swap Consistency Rate</CardTitle>
-              <CardSubtitle>
-                Agreement between original and opposite-order consistency checks within the same ticket.
-              </CardSubtitle>
               <CardBody className="mt-2">
                 <TickGauge
                   data={
@@ -249,9 +243,6 @@ export function AdminAnalyticsTab() {
 
             <Card className="xl:col-span-7">
               <CardTitle>Left vs. Right Screen Selection Skew</CardTitle>
-              <CardSubtitle>
-                Net percentage point skew (Left % − Right %) on decisive votes. Positive leans Left; negative leans Right; zero is unbiased.
-              </CardSubtitle>
               <CardBody className="mt-2">
                 {positionBiasSeries.some((s) => s.netAccounts !== null) ? (
                   <DivergingBar
@@ -308,9 +299,6 @@ export function AdminAnalyticsTab() {
           <section className="grid grid-cols-1 gap-grid-gap xl:grid-cols-12">
             <Card className="xl:col-span-6">
               <CardTitle>Pairwise Annotator Agreement &amp; Cohen&apos;s κ</CardTitle>
-              <CardSubtitle>
-                Computed over canonical A/B outcomes for overlapping pairs evaluated by multiple annotators.
-              </CardSubtitle>
               <CardBody className="mt-2">
                 {data.agreement.annotatorMatrix.annotators.length >= 2 &&
                 data.agreement.annotatorPairs.some((p) => p.sharedPairs > 0) ? (
@@ -397,9 +385,6 @@ export function AdminAnalyticsTab() {
 
             <Card className="xl:col-span-6">
               <CardTitle>Annotation Time Distribution</CardTitle>
-              <CardSubtitle>
-                Seconds spent per pair across submitted evaluations; detects speed-clicking outliers.
-              </CardSubtitle>
               <CardBody className="mt-2">
                 {hasDurationObservations ? (
                   <RungHistogram

@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Alert } from '../../components/nodex/alert/component';
 import { Badge } from '../../components/nodex/badge/component';
 import { Button } from '../../components/nodex/button/component';
-import { Card, CardBody, CardSubtitle, CardTitle } from '../../components/nodex/card/component';
+import { Card, CardBody, CardTitle } from '../../components/nodex/card/component';
 import { Input } from '../../components/nodex/input/component';
 import { Rule } from '../../components/nodex/rule/component';
 import { ApiError } from '../../lib/api';
@@ -52,15 +52,11 @@ export function LoginPage() {
           <h1 className="mt-2 text-[22px] font-extrabold tracking-[-0.02em] text-ink">
             Sign in to dring
           </h1>
-          <p className="mt-1.5 text-[12px] text-muted">
-            Compare model outputs side by side on neutral paper without model identity cues.
-          </p>
         </div>
 
         <Card>
           <CardTitle>Credentials</CardTitle>
-          <CardSubtitle>Authenticate with your workspace account.</CardSubtitle>
-          <CardBody>
+          <CardBody className="mt-4">
             {error && (
               <Alert severity="critical" role="alert" className="mb-4">
                 {error}

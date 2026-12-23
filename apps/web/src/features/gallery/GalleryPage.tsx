@@ -79,9 +79,6 @@ export function GalleryPage() {
           <h1 className="mt-1 text-[28px] font-bold tracking-[-0.025em] text-ink">
             Artifact Gallery
           </h1>
-          <p className="mt-1 text-[12px] text-muted">
-            Browse model-generated slide decks by domain, model, or task, inspect full decks, download original source files, or compare any two decks side by side.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-end gap-3">

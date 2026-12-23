@@ -3,7 +3,7 @@ import { Upload } from 'lucide-react';
 import { useState } from 'react';
 import { Alert } from '../../components/nodex/alert/component';
 import { Button } from '../../components/nodex/button/component';
-import { Card, CardBody, CardSubtitle, CardTitle } from '../../components/nodex/card/component';
+import { Card, CardBody, CardTitle } from '../../components/nodex/card/component';
 import { Switch } from '../../components/nodex/switch/component';
 import { Textarea } from '../../components/nodex/textarea/component';
 import { apiRequest, type IngestManifestResponse } from '../../lib/api';
@@ -110,9 +110,6 @@ export function AdminIngestTab() {
   return (
     <Card>
       <CardTitle>Ingest Design Artifacts</CardTitle>
-      <CardSubtitle>
-        Upsert models, tasks, prompts, and S3-backed slide deck manifests idempotently by artifact UUID.
-      </CardSubtitle>
 
       <CardBody className="mt-4 space-y-4">
         {errorMsg && (

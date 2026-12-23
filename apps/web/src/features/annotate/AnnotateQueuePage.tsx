@@ -61,9 +61,6 @@ export function AnnotateQueuePage() {
           <h1 className="mt-1 text-[22px] font-extrabold tracking-[-0.02em] text-ink">
             Blind Comparison Tickets
           </h1>
-          <p className="mt-1 text-[12px] text-muted">
-            Each ticket presents randomized Left and Right slide decks with model identities hidden.
-          </p>
         </div>
         <Button variant="outline" onClick={() => void queueQuery.refetch()}>
           Refresh Queue

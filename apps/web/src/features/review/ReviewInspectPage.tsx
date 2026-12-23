@@ -146,7 +146,7 @@ export function ReviewInspectPage() {
             {data.ticket.matchName}
           </h1>
           <p className="text-[12px] text-muted">
-            Annotator: {data.annotator?.name ?? 'Unknown'} ({data.annotator?.email ?? '—'}) · Blind review mode (model names hidden)
+            Annotator: {data.annotator?.name ?? 'Unknown'} ({data.annotator?.email ?? '—'})
           </p>
         </div>
       </div>
@@ -231,8 +231,8 @@ export function ReviewInspectPage() {
                 title: 'Side Left',
                 subtitle:
                   currentItem.annotation?.rawOverallChoice === 'left'
-                    ? 'Annotator selected Left'
-                    : 'Model identity hidden',
+                    ? 'Selected by annotator'
+                    : undefined,
                 preview: currentItem.leftArtifact.preview,
                 highlighted: currentItem.annotation?.rawOverallChoice === 'left',
               }
@@ -244,8 +244,8 @@ export function ReviewInspectPage() {
                 title: 'Side Right',
                 subtitle:
                   currentItem.annotation?.rawOverallChoice === 'right'
-                    ? 'Annotator selected Right'
-                    : 'Model identity hidden',
+                    ? 'Selected by annotator'
+                    : undefined,
                 preview: currentItem.rightArtifact.preview,
                 highlighted: currentItem.annotation?.rawOverallChoice === 'right',
               }
@@ -327,10 +327,7 @@ export function ReviewInspectPage() {
         {/* Ticket Decision Panel */}
         <Card>
           <CardTitle>Review Decision</CardTitle>
-          <CardSubtitle>
-            Approve to publish into benchmarks, or reject to return to the annotator. No overrides.
-          </CardSubtitle>
-          <CardBody className="space-y-4">
+          <CardBody className="mt-4 space-y-4">
             {errorMessage && (
               <Alert severity="critical" role="alert">
                 {errorMessage}

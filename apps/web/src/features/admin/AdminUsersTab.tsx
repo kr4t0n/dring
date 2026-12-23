@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { Alert } from '../../components/nodex/alert/component';
 import { Badge } from '../../components/nodex/badge/component';
 import { Button } from '../../components/nodex/button/component';
-import { Card, CardBody, CardSubtitle, CardTitle } from '../../components/nodex/card/component';
+import { Card, CardBody, CardTitle } from '../../components/nodex/card/component';
 import { Checkbox, CheckboxGroup } from '../../components/nodex/checkbox/component';
 import { Input } from '../../components/nodex/input/component';
 import { Rule } from '../../components/nodex/rule/component';
@@ -121,9 +121,6 @@ export function AdminUsersTab() {
 
       <Card>
         <CardTitle>Create Account</CardTitle>
-        <CardSubtitle>
-          Users can hold multiple roles simultaneously (e.g., annotator + viewer). Conflict-of-interest checks prevent self-review.
-        </CardSubtitle>
 
         <CardBody className="mt-4 space-y-4">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
@@ -182,9 +179,6 @@ export function AdminUsersTab() {
 
       <Card>
         <CardTitle>Users &amp; Role Matrix</CardTitle>
-        <CardSubtitle>
-          Click any role badge to toggle membership (at least one role required).
-        </CardSubtitle>
 
         <CardBody className="mt-4 overflow-x-auto">
           <Table>
@@ -192,7 +186,7 @@ export function AdminUsersTab() {
               <TableRow>
                 <TableHead>User</TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead>Roles (Click to Toggle)</TableHead>
+                <TableHead>Roles</TableHead>
                 <TableHead numeric>Account</TableHead>
               </TableRow>
             </TableHeader>

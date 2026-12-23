@@ -43,9 +43,6 @@ export function ReviewQueuePage() {
           <h1 className="mt-1 text-[22px] font-extrabold tracking-[-0.02em] text-ink">
             Ticket Review Queue
           </h1>
-          <p className="mt-1 text-[12px] text-muted">
-            Approve clean tickets into the official benchmark, or reject with item-level notes for annotator revision. Direct overrides are disabled.
-          </p>
         </div>
         <Button variant="outline" onClick={() => void queueQuery.refetch()}>
           Refresh Queue

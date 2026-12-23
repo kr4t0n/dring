@@ -4,10 +4,12 @@ import type { ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from './components/layout/AppShell';
 import { Alert } from './components/nodex/alert/component';
-import { EmptyState } from './components/nodex/empty-state/component';
+import { AdminPage } from './features/admin/AdminPage';
 import { AnnotateQueuePage } from './features/annotate/AnnotateQueuePage';
 import { AnnotateWorkspacePage } from './features/annotate/AnnotateWorkspacePage';
 import { LoginPage } from './features/auth/LoginPage';
+import { BenchmarkPage } from './features/benchmark/BenchmarkPage';
+import { GalleryPage } from './features/gallery/GalleryPage';
 import { ReviewInspectPage } from './features/review/ReviewInspectPage';
 import { ReviewQueuePage } from './features/review/ReviewQueuePage';
 import { AuthProvider, useAuth } from './lib/auth-context';
@@ -108,10 +110,7 @@ export function App() {
               path="/benchmark"
               element={
                 <ProtectedRoute roles={['viewer', 'admin']}>
-                  <EmptyState
-                    title="Model Benchmark Dashboard"
-                    hint="Loading in Phase 1C alongside Bradley-Terry/Elo and Mono Editorial charts."
-                  />
+                  <BenchmarkPage />
                 </ProtectedRoute>
               }
             />
@@ -119,10 +118,7 @@ export function App() {
               path="/gallery"
               element={
                 <ProtectedRoute roles={['viewer', 'admin']}>
-                  <EmptyState
-                    title="Artifact Gallery"
-                    hint="Loading in Phase 1C with domain/model filters and source download."
-                  />
+                  <GalleryPage />
                 </ProtectedRoute>
               }
             />
@@ -130,10 +126,7 @@ export function App() {
               path="/admin"
               element={
                 <ProtectedRoute roles={['admin']}>
-                  <EmptyState
-                    title="Admin Console"
-                    hint="Loading in Phase 1C with match management, agreement analytics, and users."
-                  />
+                  <AdminPage />
                 </ProtectedRoute>
               }
             />

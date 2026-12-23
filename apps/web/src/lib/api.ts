@@ -253,3 +253,167 @@ export interface ArtifactFiltersResponse {
     dimensions: RubricDimension[];
   }>;
 }
+
+export interface ModelLeaderboardRowDto {
+  modelName: string;
+  elo: number;
+  eloCiLow: number;
+  eloCiHigh: number;
+  btScore: number;
+  wins: number;
+  losses: number;
+  ties: number;
+  bothBad: number;
+  totalMatches: number;
+  winRate: number;
+}
+
+export interface WinRateMatrixCellDto {
+  wins: number;
+  losses: number;
+  ties: number;
+  bothBad: number;
+  total: number;
+  winRatePct: number | null;
+}
+
+export interface WinRateMatrixDto {
+  models: string[];
+  matrix: (number | null)[][];
+  cells: WinRateMatrixCellDto[][];
+}
+
+export interface DimensionProfileDto {
+  modelName: string;
+  dimensionMeans: Record<string, number | null>;
+}
+
+export interface BenchmarkResponse {
+  summary: {
+    totalApprovedComparisons: number;
+    uniquePairsEvaluated: number;
+    modelsRanked: number;
+    domainsCovered: number;
+    includeUnapproved: boolean;
+  };
+  leaderboard: ModelLeaderboardRowDto[];
+  winRateMatrix: WinRateMatrixDto;
+  dimensions: RubricDimension[];
+  dimensionProfiles: DimensionProfileDto[];
+  domainRankings: Array<{
+    domain: string;
+    totalComparisons: number;
+    leaderboard: ModelLeaderboardRowDto[];
+  }>;
+  sameModelTrialVariance: Array<{
+    modelName: string;
+    total: number;
+    decisive: number;
+    ties: number;
+    bothBad: number;
+  }>;
+}
+
+export interface AdminAnalyticsResponse {
+  overview: {
+    totalAnnotations: number;
+    totalTickets: number;
+    ticketStatusCounts: Record<string, number>;
+    approvedReviews: number;
+    rejectedReviews: number;
+    approvalRate: number | null;
+    medianDurationSec: number;
+  };
+  agreement: {
+    overlappingPairCount: number;
+    annotators: Array<{ id: string; name: string }>;
+    fleissKappa: number | null;
+    krippendorffAlphaOverall: number | null;
+    pairwiseMatrix: Array<{
+      annotatorAId: string;
+      annotatorAName: string;
+      annotatorBId: string;
+      annotatorBName: string;
+      sharedPairs: number;
+      rawAgreementPct: number | null;
+      cohenKappa: number | null;
+    }>;
+    dimensionAgreement: Array<{
+      dimension: string;
+      krippendorffAlphaOrdinal: number | null;
+      sharedPairCount: number;
+    }>;
+  };
+  swapConsistency: {
+    overallRatePct: number | null;
+    consistentChecks: number;
+    totalChecks: number;
+    perAnnotator: Array<{
+      annotatorId: string;
+      annotatorName: string;
+      consistentChecks: number;
+      totalChecks: number;
+      ratePct: number | null;
+    }>;
+  };
+  positionBias: {
+    global: {
+      total: number;
+      leftCount: number;
+      rightCount: number;
+      tieCount: number;
+      bothBadCount: number;
+      leftRatePct: number | null;
+      rightRatePct: number | null;
+      netLeftBiasPct: number | null;
+    };
+    perAnnotator: Array<{
+      annotatorId: string;
+      annotatorName: string;
+      total: number;
+      leftCount: number;
+      rightCount: number;
+      tieCount: number;
+      bothBadCount: number;
+      leftRatePct: number | null;
+      rightRatePct: number | null;
+      netLeftBiasPct: number | null;
+    }>;
+    perMatch: Array<{
+      matchId: string;
+      matchName: string;
+      total: number;
+      leftCount: number;
+      rightCount: number;
+      tieCount: number;
+      bothBadCount: number;
+      leftRatePct: number | null;
+      rightRatePct: number | null;
+      netLeftBiasPct: number | null;
+    }>;
+  };
+  durationBins: Array<{ label: string; count: number }>;
+}
+
+export interface MatchPreviewResponse {
+  candidateArtifactCount: number;
+  pairCount: number;
+  summary: {
+    pairCount: number;
+    ticketCount: number;
+    ticketsPerLayer: number;
+    totalItems: number;
+    baseItems: number;
+    consistencyCheckItems: number;
+    abCount: number;
+    baCount: number;
+    overlapCount: number;
+  } | null;
+}
+
+export interface IngestManifestResponse {
+  ingested: number;
+  modelsUpserted: number;
+  tasksUpserted: number;
+  promptsUpserted: number;
+}

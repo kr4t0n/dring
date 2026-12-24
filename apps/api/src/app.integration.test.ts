@@ -837,6 +837,15 @@ describe.skipIf(!SHOULD_RUN)('dring end-to-end API integration (Postgres + RustF
     expect(singleInvite.requireApproval).toBe(false);
     expect(singleInvite.status).toBe('active');
 
+    // Public domains endpoint lists distinct gallery domains for registration dropdown
+    const publicDomainsRes = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/auth/domains',
+    });
+    expect(publicDomainsRes.statusCode).toBe(200);
+    expect(Array.isArray(publicDomainsRes.json().domains)).toBe(true);
+    expect(publicDomainsRes.json().domains).toContain('product');
+
     // Public invite lookup returns valid metadata
     const checkSingle = await ctx.app.inject({
       method: 'GET',

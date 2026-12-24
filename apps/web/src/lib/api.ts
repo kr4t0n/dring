@@ -351,6 +351,10 @@ export interface RegisterResponse {
   user: AuthUser;
 }
 
+export interface AuthDomainsResponse {
+  domains: string[];
+}
+
 export interface MatchListItemDto {
   id: string;
   name: string;

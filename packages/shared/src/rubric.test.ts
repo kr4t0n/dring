@@ -143,6 +143,26 @@ describe('contracts validation', () => {
         name: 'Alice Chen',
         email: 'alice@example.com',
         password: 'password123',
+        background: 'x',
+      }).success,
+    ).toBe(false);
+
+    expect(
+      RegisterRequestSchema.safeParse({
+        inviteCode: 'DRING-ABCD-EFGH',
+        name: 'Alice Chen',
+        email: 'alice@example.com',
+        password: 'password123',
+        background: 'tech',
+      }).success,
+    ).toBe(true);
+
+    expect(
+      RegisterRequestSchema.safeParse({
+        inviteCode: 'DRING-ABCD-EFGH',
+        name: 'Alice Chen',
+        email: 'alice@example.com',
+        password: 'password123',
         background: 'B2B SaaS marketing & executive decks',
       }).success,
     ).toBe(true);

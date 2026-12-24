@@ -150,11 +150,15 @@ export const zh: Record<TranslationKey, string> = {
   'register.confirmPasswordLabel': '确认密码',
   'register.passwordMismatch': '两次输入的密码不一致。',
   'register.backgroundLabel': '专业背景与擅长领域 *',
+  'register.backgroundSelectPlaceholder': '请选择您最擅长的领域...',
+  'register.backgroundOtherOption': '其他（自定义填写）',
+  'register.backgroundCustomLabel': '自定义专业背景 *',
   'register.backgroundPlaceholder':
     '例如：B2B SaaS 营销汇报、企业财务分析、医疗科研幻灯片、品牌与视觉设计',
   'register.backgroundHelp':
     '必填。用于管理员审核资质，并在分配标注工单时优先匹配您擅长的行业与内容领域。',
-  'register.backgroundTooShort': '请至少填写 5 个字符描述您的专业背景与擅长领域。',
+  'register.backgroundSelectRequired': '请选择专业背景领域（或选择“其他”自定义填写）。',
+  'register.backgroundTooShort': '请至少填写 2 个字符描述您的专业背景与擅长领域。',
   'register.submitBtn': '完成注册',
   'register.submitting': '正在提交...',
   'register.failed': '注册失败，请检查填写内容后重试。',

@@ -4,11 +4,11 @@ import {
   RegisterRequestSchema,
   type InviteRole,
 } from '@dring/shared';
-import { and, eq, gt, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, isNull, or, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { AppConfig } from '../config.js';
 import type { DbClient } from '../db/index.js';
-import { registrationInvites, userRoles, users } from '../db/schema.js';
+import { registrationInvites, tasks, userRoles, users } from '../db/schema.js';
 import { requireAuth } from '../plugins/auth.js';
 import { hashPassword, verifyPassword } from '../services/password.js';
 import {
@@ -88,6 +88,31 @@ export function registerAuthRoutes(
     15 * 60 * 1000,
     enableRateLimit,
   );
+  const domainsLimiter = new SlidingWindowRateLimiter(
+    120,
+    15 * 60 * 1000,
+    enableRateLimit,
+  );
+
+  app.get('/api/auth/domains', async (request, reply) => {
+    const rateCheck = domainsLimiter.check(request.ip || 'unknown');
+    if (!rateCheck.allowed) {
+      reply.header('Retry-After', String(rateCheck.retryAfterSec));
+      return reply.code(429).send({
+        error: 'Too many requests. Please try again shortly.',
+        code: 'RATE_LIMITED',
+      });
+    }
+
+    const rows = await db
+      .selectDistinct({ domain: tasks.domain })
+      .from(tasks)
+      .orderBy(asc(tasks.domain));
+    const domains = rows
+      .map((r) => r.domain.trim())
+      .filter((d) => d.length > 0);
+    return reply.send({ domains });
+  });
 
   app.post('/api/auth/login', async (request, reply) => {
     const rateCheck = loginLimiter.check(request.ip || 'unknown');

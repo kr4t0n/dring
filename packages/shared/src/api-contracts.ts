@@ -21,7 +21,7 @@ export const RegisterRequestSchema = z.object({
   name: z.string().trim().min(1).max(120),
   email: z.string().trim().email().max(254),
   password: z.string().min(8).max(200),
-  background: z.string().trim().min(5).max(1000),
+  background: z.string().trim().min(2).max(1000),
   deviceId: z.string().trim().min(8).max(128).optional(),
   website: z.string().max(200).optional(),
 });

@@ -153,11 +153,16 @@ export const en = {
   'register.confirmPasswordLabel': 'Confirm Password',
   'register.passwordMismatch': 'Passwords do not match.',
   'register.backgroundLabel': 'Domain Background & Expertise *',
+  'register.backgroundSelectPlaceholder': 'Select your primary domain...',
+  'register.backgroundOtherOption': 'Others (specify...)',
+  'register.backgroundCustomLabel': 'Custom Domain Background *',
   'register.backgroundPlaceholder':
     'e.g. B2B SaaS marketing decks, corporate finance presentations, clinical medicine slides, product design',
   'register.backgroundHelp':
     'Required. Helps admins verify your profile and assign slide evaluation tickets matching your expertise.',
-  'register.backgroundTooShort': 'Please enter at least 5 characters describing your domain background.',
+  'register.backgroundSelectRequired':
+    'Please select your domain background (or choose Others to enter your own).',
+  'register.backgroundTooShort': 'Please enter at least 2 characters describing your domain background.',
   'register.submitBtn': 'Complete Registration',
   'register.submitting': 'Registering...',
   'register.failed': 'Registration failed. Please check your details and try again.',

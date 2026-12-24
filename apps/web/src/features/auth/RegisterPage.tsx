@@ -7,16 +7,20 @@ import { Button } from '../../components/nodex/button/component';
 import { Card, CardBody, CardTitle } from '../../components/nodex/card/component';
 import { Input } from '../../components/nodex/input/component';
 import { Rule } from '../../components/nodex/rule/component';
+import { Select } from '../../components/nodex/select/component';
 import { Textarea } from '../../components/nodex/textarea/component';
 import {
   ApiError,
   apiRequest,
+  type AuthDomainsResponse,
   type InviteCheckResponse,
   type RegisterResponse,
 } from '../../lib/api';
 import { useAuth } from '../../lib/auth-context';
 import { getOrCreateBrowserDeviceId } from '../../lib/device-id';
 import { useI18n } from '../../lib/i18n';
+
+const OTHER_DOMAIN_VALUE = '__other__';
 
 export function RegisterPage() {
   const { setSessionUser } = useAuth();
@@ -30,7 +34,10 @@ export function RegisterPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [background, setBackground] = useState('');
+  const [availableDomains, setAvailableDomains] = useState<string[]>([]);
+  const [loadingDomains, setLoadingDomains] = useState(true);
+  const [selectedDomain, setSelectedDomain] = useState('');
+  const [customBackground, setCustomBackground] = useState('');
   const [website, setWebsite] = useState(''); // Honeypot field — stays empty for human users
 
   const [inviteCheck, setInviteCheck] = useState<InviteCheckResponse | null>(null);
@@ -38,6 +45,29 @@ export function RegisterPage() {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [pendingEmail, setPendingEmail] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void apiRequest<AuthDomainsResponse>('/api/auth/domains')
+      .then((res) => {
+        if (!cancelled) {
+          setAvailableDomains(res.domains);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setAvailableDomains([]);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoadingDomains(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     const normalized = inviteCode.trim().replace(/\s+/g, '').toUpperCase();
@@ -89,6 +119,9 @@ export function RegisterPage() {
     }
   }
 
+  const hasDomainOptions = loadingDomains || availableDomains.length > 0;
+  const showCustomBackground = !hasDomainOptions || selectedDomain === OTHER_DOMAIN_VALUE;
+
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setError(null);
@@ -97,7 +130,15 @@ export function RegisterPage() {
       setError(t('register.passwordMismatch'));
       return;
     }
-    if (background.trim().length < 5) {
+
+    const effectiveBackground = showCustomBackground
+      ? customBackground.trim()
+      : selectedDomain.trim();
+    if (!showCustomBackground && !effectiveBackground) {
+      setError(t('register.backgroundSelectRequired'));
+      return;
+    }
+    if (effectiveBackground.length < 2) {
       setError(t('register.backgroundTooShort'));
       return;
     }
@@ -111,7 +152,7 @@ export function RegisterPage() {
           name: name.trim(),
           email: email.trim(),
           password,
-          background: background.trim(),
+          background: effectiveBackground,
           deviceId: getOrCreateBrowserDeviceId(),
           website,
         }),
@@ -278,18 +319,61 @@ export function RegisterPage() {
                   />
                 </div>
 
-                <Textarea
-                  label={t('register.backgroundLabel')}
-                  required
-                  minLength={5}
-                  maxLength={1000}
-                  rows={3}
-                  placeholder={t('register.backgroundPlaceholder')}
-                  help={t('register.backgroundHelp')}
-                  count={`${background.length}/1000`}
-                  value={background}
-                  onChange={(e) => setBackground(e.target.value)}
-                />
+                {hasDomainOptions ? (
+                  <div className="space-y-3">
+                    <Select
+                      label={t('register.backgroundLabel')}
+                      required
+                      value={selectedDomain}
+                      onChange={(e) => setSelectedDomain(e.target.value)}
+                    >
+                      <option value="" disabled>
+                        {t('register.backgroundSelectPlaceholder')}
+                      </option>
+                      {availableDomains.map((d) => (
+                        <option key={d} value={d}>
+                          {d}
+                        </option>
+                      ))}
+                      <option value={OTHER_DOMAIN_VALUE}>
+                        {t('register.backgroundOtherOption')}
+                      </option>
+                    </Select>
+
+                    {selectedDomain === OTHER_DOMAIN_VALUE ? (
+                      <Textarea
+                        label={t('register.backgroundCustomLabel')}
+                        required
+                        autoFocus
+                        minLength={2}
+                        maxLength={1000}
+                        rows={3}
+                        placeholder={t('register.backgroundPlaceholder')}
+                        help={t('register.backgroundHelp')}
+                        count={`${customBackground.length}/1000`}
+                        value={customBackground}
+                        onChange={(e) => setCustomBackground(e.target.value)}
+                      />
+                    ) : (
+                      <p className="text-[10.5px] leading-[1.5] text-muted">
+                        {t('register.backgroundHelp')}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <Textarea
+                    label={t('register.backgroundLabel')}
+                    required
+                    minLength={2}
+                    maxLength={1000}
+                    rows={3}
+                    placeholder={t('register.backgroundPlaceholder')}
+                    help={t('register.backgroundHelp')}
+                    count={`${customBackground.length}/1000`}
+                    value={customBackground}
+                    onChange={(e) => setCustomBackground(e.target.value)}
+                  />
+                )}
 
                 {/* Hidden honeypot field for bot deterrence */}
                 <div className="sr-only" aria-hidden="true">

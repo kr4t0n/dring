@@ -19,6 +19,7 @@ This file is the single source of truth for understanding `dring` (Design Arena)
    - `match_pairs` stores canonical pairs `(artifact_a_id, artifact_b_id)` with `artifact_a_id < artifact_b_id` inside a `match`.
    - `ticket_items` links a `ticket` to a `match_pair` with an explicit `display_order` (`'AB'` | `'BA'`) and `is_consistency_check` flag.
    - This separation allows cross-annotator overlap, balanced AB/BA position swapping, and hidden intra-annotator consistency checks without duplicating artifacts.
+   - `users.background` (`text NOT NULL DEFAULT ''`, editable via `POST /api/admin/users` and `PATCH /api/admin/users/:id`) stores each user's domain expertise and background, surfaced alongside each ticket's task `domains` during match ticket assignment so admins can assign domain-relevant tickets to annotators.
 3. **Dual Orientation Storage on `annotations`**:
    - Every annotation stores **both** `raw_*` (Left/Right as seen on screen) and `canonical_*` (A/B mapped via `display_order`).
    - Position-bias analytics query `raw_*`; model benchmarks and inter-annotator agreement query `canonical_*`.

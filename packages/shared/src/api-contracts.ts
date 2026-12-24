@@ -19,14 +19,33 @@ export const CreateUserRequestSchema = z.object({
   name: z.string().min(1).max(120),
   password: z.string().min(8).max(200),
   roles: z.array(UserRoleSchema).min(1),
+  background: z.string().max(1000).default(''),
 });
 export type CreateUserRequest = z.infer<typeof CreateUserRequestSchema>;
 
 export const UpdateUserRolesRequestSchema = z.object({
   roles: z.array(UserRoleSchema).min(1),
   isActive: z.boolean().optional(),
+  background: z.string().max(1000).optional(),
 });
 export type UpdateUserRolesRequest = z.infer<typeof UpdateUserRolesRequestSchema>;
+
+export const UpdateUserRequestSchema = z
+  .object({
+    name: z.string().min(1).max(120).optional(),
+    background: z.string().max(1000).optional(),
+    roles: z.array(UserRoleSchema).min(1).optional(),
+    isActive: z.boolean().optional(),
+  })
+  .refine(
+    (v) =>
+      v.name !== undefined ||
+      v.background !== undefined ||
+      v.roles !== undefined ||
+      v.isActive !== undefined,
+    { message: 'At least one field must be provided' },
+  );
+export type UpdateUserRequest = z.infer<typeof UpdateUserRequestSchema>;
 
 export const SplitConfigSchema = z.object({
   ticketSize: z.number().int().min(1).max(200).default(10),

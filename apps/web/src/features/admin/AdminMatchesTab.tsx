@@ -40,6 +40,13 @@ function ticketStatusState(status: string): 'idle' | 'working' | 'done' | 'faile
   return 'idle';
 }
 
+function formatUserOption(name: string, background: string): string {
+  const trimmed = background.trim();
+  if (!trimmed) return name;
+  const preview = trimmed.length > 44 ? `${trimmed.slice(0, 44).trimEnd()}…` : trimmed;
+  return `${name} — ${preview}`;
+}
+
 export function AdminMatchesTab() {
   const queryClient = useQueryClient();
   const { t, tMatchStatus, tMatchType, tTicketStatus } = useI18n();
@@ -568,9 +575,20 @@ export function AdminMatchesTab() {
                       {matchDetailQuery.data.tickets.map((tk) => (
                         <TableRow key={tk.id}>
                           <TableCell>
-                            <span className="font-mono font-bold text-ink">
-                              #{tk.sequenceNumber} (r{tk.revision})
-                            </span>
+                            <div className="space-y-1">
+                              <span className="font-mono font-bold text-ink">
+                                #{tk.sequenceNumber} (r{tk.revision})
+                              </span>
+                              {tk.domains.length > 0 && (
+                                <div className="flex flex-wrap gap-1">
+                                  {tk.domains.map((domain) => (
+                                    <Badge key={domain} variant="outline">
+                                      {domain}
+                                    </Badge>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
                           </TableCell>
                           <TableCell>
                             <Status state={ticketStatusState(tk.status)}>
@@ -582,34 +600,41 @@ export function AdminMatchesTab() {
                             {tk.itemStats.checks})
                           </TableCell>
                           <TableCell>
-                            <select
-                              aria-label={t('adminMatches.assignAnnotatorAria', {
-                                num: tk.sequenceNumber,
-                              })}
-                              className="nx-select nx-select--auto text-[11px]"
-                              value={tk.annotatorId ?? ''}
-                              disabled={assignTicketMutation.isPending}
-                              onChange={(e) =>
-                                assignTicketMutation.mutate({
-                                  ticketId: tk.id,
-                                  annotatorId: e.target.value || null,
-                                })
-                              }
-                            >
-                              <option value="">{t('adminMatches.unassignedOpen')}</option>
-                              {annotators.map((a) => (
-                                <option key={a.id} value={a.id}>
-                                  {a.name}
-                                </option>
-                              ))}
-                            </select>
+                            <div className="space-y-1">
+                              <select
+                                aria-label={t('adminMatches.assignAnnotatorAria', {
+                                  num: tk.sequenceNumber,
+                                })}
+                                className="nx-select nx-select--auto max-w-[260px] text-[11px]"
+                                value={tk.annotatorId ?? ''}
+                                disabled={assignTicketMutation.isPending}
+                                onChange={(e) =>
+                                  assignTicketMutation.mutate({
+                                    ticketId: tk.id,
+                                    annotatorId: e.target.value || null,
+                                  })
+                                }
+                              >
+                                <option value="">{t('adminMatches.unassignedOpen')}</option>
+                                {annotators.map((a) => (
+                                  <option key={a.id} value={a.id}>
+                                    {formatUserOption(a.name, a.background)}
+                                  </option>
+                                ))}
+                              </select>
+                              {tk.annotator?.background && (
+                                <p className="max-w-[260px] text-[10.5px] leading-snug text-muted">
+                                  {tk.annotator.background}
+                                </p>
+                              )}
+                            </div>
                           </TableCell>
                           <TableCell>
                             <select
                               aria-label={t('adminMatches.assignReviewerAria', {
                                 num: tk.sequenceNumber,
                               })}
-                              className="nx-select nx-select--auto text-[11px]"
+                              className="nx-select nx-select--auto max-w-[240px] text-[11px]"
                               value={tk.reviewerId ?? ''}
                               disabled={assignTicketMutation.isPending}
                               onChange={(e) =>
@@ -622,7 +647,7 @@ export function AdminMatchesTab() {
                               <option value="">{t('adminMatches.anyReviewer')}</option>
                               {reviewers.map((r) => (
                                 <option key={r.id} value={r.id}>
-                                  {r.name}
+                                  {formatUserOption(r.name, r.background)}
                                 </option>
                               ))}
                             </select>

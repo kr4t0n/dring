@@ -1,0 +1,1 @@
+ALTER TABLE "users" ADD COLUMN "background" text DEFAULT '' NOT NULL;

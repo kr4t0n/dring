@@ -12,6 +12,7 @@ import {
   matches,
   matchPairs,
   rubricTemplates,
+  tasks,
   ticketItems,
   tickets,
   users,
@@ -308,7 +309,14 @@ export function registerMatchRoutes(app: FastifyInstance, db: DbClient): void {
         .from(tickets)
         .where(eq(tickets.matchId, match.id))
         .orderBy(asc(tickets.sequenceNumber)),
-      db.select({ id: users.id, name: users.name, email: users.email }).from(users),
+      db
+        .select({
+          id: users.id,
+          name: users.name,
+          email: users.email,
+          background: users.background,
+        })
+        .from(users),
     ]);
 
     const userMap = new Map(allUsers.map((u) => [u.id, u]));
@@ -320,8 +328,11 @@ export function registerMatchRoutes(app: FastifyInstance, db: DbClient): void {
               ticketId: ticketItems.ticketId,
               displayOrder: ticketItems.displayOrder,
               isConsistencyCheck: ticketItems.isConsistencyCheck,
+              domain: tasks.domain,
             })
             .from(ticketItems)
+            .innerJoin(matchPairs, eq(ticketItems.matchPairId, matchPairs.id))
+            .innerJoin(tasks, eq(matchPairs.taskId, tasks.id))
             .where(inArray(ticketItems.ticketId, ticketIds))
         : [];
 
@@ -329,6 +340,7 @@ export function registerMatchRoutes(app: FastifyInstance, db: DbClient): void {
       string,
       { total: number; ab: number; ba: number; checks: number }
     >();
+    const domainsByTicket = new Map<string, Set<string>>();
     for (const item of items) {
       const stats = itemStatsByTicket.get(item.ticketId) ?? { total: 0, ab: 0, ba: 0, checks: 0 };
       stats.total += 1;
@@ -336,6 +348,12 @@ export function registerMatchRoutes(app: FastifyInstance, db: DbClient): void {
       else stats.ba += 1;
       if (item.isConsistencyCheck) stats.checks += 1;
       itemStatsByTicket.set(item.ticketId, stats);
+
+      if (item.domain) {
+        const domainSet = domainsByTicket.get(item.ticketId) ?? new Set<string>();
+        domainSet.add(item.domain);
+        domainsByTicket.set(item.ticketId, domainSet);
+      }
     }
 
     return reply.send({
@@ -346,6 +364,7 @@ export function registerMatchRoutes(app: FastifyInstance, db: DbClient): void {
         annotator: t.annotatorId ? (userMap.get(t.annotatorId) ?? null) : null,
         reviewer: t.reviewerId ? (userMap.get(t.reviewerId) ?? null) : null,
         itemStats: itemStatsByTicket.get(t.id) ?? { total: 0, ab: 0, ba: 0, checks: 0 },
+        domains: [...(domainsByTicket.get(t.id) ?? [])].sort((a, b) => a.localeCompare(b)),
       })),
     });
   });

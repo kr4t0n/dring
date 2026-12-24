@@ -18,6 +18,7 @@ import {
   TableHeader,
   TableRow,
 } from '../../components/nodex/table/component';
+import { Textarea } from '../../components/nodex/textarea/component';
 import { apiRequest, type AdminUserDto } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
 
@@ -30,7 +31,10 @@ export function AdminUsersTab() {
   const [newName, setNewName] = useState('');
   const [newEmail, setNewEmail] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const [newBackground, setNewBackground] = useState('');
   const [newRoles, setNewRoles] = useState<UserRole[]>(['annotator']);
+  const [editingUserId, setEditingUserId] = useState<string | null>(null);
+  const [editingBackground, setEditingBackground] = useState('');
   const [feedback, setFeedback] = useState<{ kind: 'note' | 'important'; text: string } | null>(
     null,
   );
@@ -48,6 +52,7 @@ export function AdminUsersTab() {
           name: newName.trim(),
           email: newEmail.trim(),
           password: newPassword,
+          background: newBackground.trim(),
           roles: newRoles,
         }),
       }),
@@ -59,6 +64,7 @@ export function AdminUsersTab() {
       setNewName('');
       setNewEmail('');
       setNewPassword('');
+      setNewBackground('');
       setNewRoles(['annotator']);
       void queryClient.invalidateQueries({ queryKey: ['admin-users'] });
     },
@@ -70,22 +76,26 @@ export function AdminUsersTab() {
     },
   });
 
-  const updateRolesMutation = useMutation({
+  const updateUserMutation = useMutation({
     mutationFn: ({
       id,
       roles,
       isActive,
+      background,
     }: {
       id: string;
-      roles: UserRole[];
+      roles?: UserRole[];
       isActive?: boolean;
+      background?: string;
     }) =>
-      apiRequest(`/api/admin/users/${id}/roles`, {
+      apiRequest<{ user: AdminUserDto }>(`/api/admin/users/${id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ roles, isActive }),
+        body: JSON.stringify({ roles, isActive, background }),
       }),
     onSuccess: () => {
       setFeedback({ kind: 'note', text: t('adminUsers.updatedUser') });
+      setEditingUserId(null);
+      setEditingBackground('');
       void queryClient.invalidateQueries({ queryKey: ['admin-users'] });
     },
     onError: (err) => {
@@ -110,7 +120,17 @@ export function AdminUsersTab() {
     const has = user.roles.includes(role);
     const next = has ? user.roles.filter((r) => r !== role) : [...user.roles, role];
     if (next.length === 0) return;
-    updateRolesMutation.mutate({ id: user.id, roles: next });
+    updateUserMutation.mutate({ id: user.id, roles: next });
+  }
+
+  function startEditingBackground(user: AdminUserDto) {
+    setEditingUserId(user.id);
+    setEditingBackground(user.background);
+  }
+
+  function cancelEditingBackground() {
+    setEditingUserId(null);
+    setEditingBackground('');
   }
 
   return (
@@ -155,6 +175,17 @@ export function AdminUsersTab() {
             />
           </div>
 
+          <Textarea
+            label={t('adminUsers.backgroundLabel')}
+            placeholder={t('adminUsers.backgroundPlaceholder')}
+            help={t('adminUsers.backgroundHelp')}
+            count={`${newBackground.length}/1000`}
+            maxLength={1000}
+            rows={2}
+            value={newBackground}
+            onChange={(e) => setNewBackground(e.target.value)}
+          />
+
           <div className="flex flex-wrap items-center justify-between gap-4">
             <CheckboxGroup className="flex flex-wrap gap-4">
               {ALL_ROLES.map((role) => (
@@ -196,60 +227,119 @@ export function AdminUsersTab() {
             <TableHeader>
               <TableRow>
                 <TableHead>{t('adminUsers.colUser')}</TableHead>
+                <TableHead>{t('adminUsers.colBackground')}</TableHead>
                 <TableHead>{t('adminUsers.colStatus')}</TableHead>
                 <TableHead>{t('adminUsers.colRoles')}</TableHead>
                 <TableHead numeric>{t('adminUsers.colAccount')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {(usersQuery.data?.users ?? []).map((u) => (
-                <TableRow key={u.id}>
-                  <TableCell>
-                    <div>
-                      <p className="font-medium text-ink">{u.name}</p>
-                      <p className="font-mono text-[10px] text-muted">{u.email}</p>
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <Status state={u.isActive ? 'done' : 'idle'}>
-                      {u.isActive ? t('adminUsers.statusActive') : t('adminUsers.statusDisabled')}
-                    </Status>
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex flex-wrap gap-1.5">
-                      {ALL_ROLES.map((role) => {
-                        const active = u.roles.includes(role);
-                        return (
-                          <button
-                            key={role}
-                            type="button"
-                            disabled={updateRolesMutation.isPending}
-                            onClick={() => toggleExistingRole(u, role)}
-                            className="cursor-pointer border-0 bg-transparent p-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink"
+              {(usersQuery.data?.users ?? []).map((u) => {
+                const isEditing = editingUserId === u.id;
+                return (
+                  <TableRow key={u.id}>
+                    <TableCell>
+                      <div>
+                        <p className="font-medium text-ink">{u.name}</p>
+                        <p className="font-mono text-[10px] text-muted">{u.email}</p>
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      {isEditing ? (
+                        <div className="min-w-[240px] max-w-sm space-y-2">
+                          <Textarea
+                            aria-label={t('adminUsers.editBackgroundAria', { name: u.name })}
+                            placeholder={t('adminUsers.backgroundPlaceholder')}
+                            maxLength={1000}
+                            rows={2}
+                            value={editingBackground}
+                            onChange={(e) => setEditingBackground(e.target.value)}
+                          />
+                          <div className="flex items-center gap-2">
+                            <Button
+                              variant="solid"
+                              disabled={updateUserMutation.isPending}
+                              onClick={() =>
+                                updateUserMutation.mutate({
+                                  id: u.id,
+                                  background: editingBackground.trim(),
+                                })
+                              }
+                            >
+                              {updateUserMutation.isPending
+                                ? t('adminUsers.saving')
+                                : t('adminUsers.saveBackgroundBtn')}
+                            </Button>
+                            <Button
+                              variant="outline"
+                              disabled={updateUserMutation.isPending}
+                              onClick={cancelEditingBackground}
+                            >
+                              {t('adminUsers.cancelBtn')}
+                            </Button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex max-w-xs items-start justify-between gap-3">
+                          <p
+                            className={`text-[11.5px] leading-snug ${
+                              u.background ? 'text-ink' : 'italic text-muted'
+                            }`}
                           >
-                            <Badge variant={active ? 'solid' : 'outline'}>{tRole(role)}</Badge>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </TableCell>
-                  <TableCell numeric>
-                    <Button
-                      variant="outline"
-                      disabled={updateRolesMutation.isPending}
-                      onClick={() =>
-                        updateRolesMutation.mutate({
-                          id: u.id,
-                          roles: u.roles,
-                          isActive: !u.isActive,
-                        })
-                      }
-                    >
-                      {u.isActive ? t('adminUsers.disableBtn') : t('adminUsers.reactivateBtn')}
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
+                            {u.background || t('adminUsers.backgroundEmpty')}
+                          </p>
+                          <Button
+                            variant="quiet"
+                            aria-label={t('adminUsers.editBackgroundAria', { name: u.name })}
+                            disabled={updateUserMutation.isPending}
+                            onClick={() => startEditingBackground(u)}
+                          >
+                            {t('adminUsers.editBackgroundBtn')}
+                          </Button>
+                        </div>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <Status state={u.isActive ? 'done' : 'idle'}>
+                        {u.isActive ? t('adminUsers.statusActive') : t('adminUsers.statusDisabled')}
+                      </Status>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-wrap gap-1.5">
+                        {ALL_ROLES.map((role) => {
+                          const active = u.roles.includes(role);
+                          return (
+                            <button
+                              key={role}
+                              type="button"
+                              disabled={updateUserMutation.isPending}
+                              onClick={() => toggleExistingRole(u, role)}
+                              className="cursor-pointer border-0 bg-transparent p-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink"
+                            >
+                              <Badge variant={active ? 'solid' : 'outline'}>{tRole(role)}</Badge>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </TableCell>
+                    <TableCell numeric>
+                      <Button
+                        variant="outline"
+                        disabled={updateUserMutation.isPending}
+                        onClick={() =>
+                          updateUserMutation.mutate({
+                            id: u.id,
+                            roles: u.roles,
+                            isActive: !u.isActive,
+                          })
+                        }
+                      >
+                        {u.isActive ? t('adminUsers.disableBtn') : t('adminUsers.reactivateBtn')}
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
             </TableBody>
           </Table>
         </CardBody>

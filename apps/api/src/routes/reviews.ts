@@ -41,6 +41,7 @@ export function registerReviewRoutes(
           id: users.id,
           name: users.name,
           email: users.email,
+          background: users.background,
         },
       })
       .from(tickets)
@@ -133,7 +134,12 @@ export function registerReviewRoutes(
 
     const [annotator] = workspace.ticket.annotatorId
       ? await db
-          .select({ id: users.id, name: users.name, email: users.email })
+          .select({
+            id: users.id,
+            name: users.name,
+            email: users.email,
+            background: users.background,
+          })
           .from(users)
           .where(eq(users.id, workspace.ticket.annotatorId))
           .limit(1)

@@ -14,6 +14,7 @@ export interface AuthUser {
   id: string;
   email: string;
   name: string;
+  background: string;
   roles: UserRole[];
   isServiceToken?: boolean;
 }
@@ -44,6 +45,7 @@ export async function getUserWithRoles(db: DbClient, userId: string): Promise<Au
     id: user.id,
     email: user.email,
     name: user.name,
+    background: user.background,
     roles: roleRows.map((r) => r.role),
   };
 }
@@ -85,6 +87,7 @@ export async function registerAuthPlugin(
         id: SERVICE_TOKEN_USER_ID,
         email: config.ADMIN_EMAIL ?? 'api-token@dring.local',
         name: 'API Token (Admin)',
+        background: '',
         roles: ['admin', 'viewer'],
         isServiceToken: true,
       };

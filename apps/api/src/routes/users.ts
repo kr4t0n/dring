@@ -1,4 +1,8 @@
-import { CreateUserRequestSchema, UpdateUserRolesRequestSchema } from '@dring/shared';
+import {
+  CreateUserRequestSchema,
+  UpdateUserRequestSchema,
+  UpdateUserRolesRequestSchema,
+} from '@dring/shared';
 import { asc, eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { DbClient } from '../db/index.js';
@@ -26,6 +30,7 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
         id: u.id,
         email: u.email,
         name: u.name,
+        background: u.background,
         isActive: u.isActive,
         roles: rolesByUser.get(u.id) ?? [],
         createdAt: u.createdAt,
@@ -60,6 +65,7 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
         .values({
           email: emailNormalized,
           name: parsed.data.name.trim(),
+          background: parsed.data.background.trim(),
           passwordHash,
           isActive: true,
         })
@@ -78,6 +84,7 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
         id: inserted.id,
         email: inserted.email,
         name: inserted.name,
+        background: inserted.background,
         isActive: inserted.isActive,
         roles: uniqueRoles,
         createdAt: inserted.createdAt,
@@ -85,6 +92,70 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
     });
 
     return reply.code(201).send({ user: created });
+  });
+
+  app.patch<{ Params: { id: string } }>('/api/admin/users/:id', async (request, reply) => {
+    const caller = requireAnyRole(request, reply, ['admin']);
+    if (!caller) return;
+
+    const parsed = UpdateUserRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'Invalid user update payload', details: parsed.error.flatten() });
+    }
+
+    const userId = request.params.id;
+    const [target] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+    if (!target) {
+      return reply.code(404).send({ error: 'User not found' });
+    }
+
+    const nextName = parsed.data.name !== undefined ? parsed.data.name.trim() : target.name;
+    const nextBackground =
+      parsed.data.background !== undefined ? parsed.data.background.trim() : target.background;
+    const nextIsActive = parsed.data.isActive ?? target.isActive;
+
+    const updatedRoles = await db.transaction(async (tx) => {
+      if (
+        parsed.data.name !== undefined ||
+        parsed.data.background !== undefined ||
+        parsed.data.isActive !== undefined
+      ) {
+        await tx
+          .update(users)
+          .set({
+            name: nextName,
+            background: nextBackground,
+            isActive: nextIsActive,
+            updatedAt: new Date(),
+          })
+          .where(eq(users.id, userId));
+      }
+
+      if (parsed.data.roles !== undefined) {
+        const uniqueRoles = [...new Set(parsed.data.roles)];
+        await tx.delete(userRoles).where(eq(userRoles.userId, userId));
+        await tx.insert(userRoles).values(uniqueRoles.map((role) => ({ userId, role })));
+        return uniqueRoles;
+      }
+
+      const existingRoles = await tx
+        .select({ role: userRoles.role })
+        .from(userRoles)
+        .where(eq(userRoles.userId, userId));
+      return existingRoles.map((r) => r.role);
+    });
+
+    return reply.send({
+      user: {
+        id: target.id,
+        email: target.email,
+        name: nextName,
+        background: nextBackground,
+        isActive: nextIsActive,
+        roles: updatedRoles,
+        createdAt: target.createdAt,
+      },
+    });
   });
 
   app.patch<{ Params: { id: string } }>('/api/admin/users/:id/roles', async (request, reply) => {
@@ -102,12 +173,19 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
       return reply.code(404).send({ error: 'User not found' });
     }
 
+    const nextBackground =
+      parsed.data.background !== undefined ? parsed.data.background.trim() : target.background;
+    const nextIsActive = parsed.data.isActive ?? target.isActive;
     const uniqueRoles = [...new Set(parsed.data.roles)];
     await db.transaction(async (tx) => {
-      if (parsed.data.isActive !== undefined) {
+      if (parsed.data.isActive !== undefined || parsed.data.background !== undefined) {
         await tx
           .update(users)
-          .set({ isActive: parsed.data.isActive, updatedAt: new Date() })
+          .set({
+            isActive: nextIsActive,
+            background: nextBackground,
+            updatedAt: new Date(),
+          })
           .where(eq(users.id, userId));
       }
       await tx.delete(userRoles).where(eq(userRoles.userId, userId));
@@ -119,7 +197,8 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
         id: target.id,
         email: target.email,
         name: target.name,
-        isActive: parsed.data.isActive ?? target.isActive,
+        background: nextBackground,
+        isActive: nextIsActive,
         roles: uniqueRoles,
       },
     });

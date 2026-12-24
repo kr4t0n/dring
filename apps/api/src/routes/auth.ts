@@ -53,6 +53,7 @@ export function registerAuthRoutes(
         id: user.id,
         email: user.email,
         name: user.name,
+        background: user.background,
         roles,
       },
     });

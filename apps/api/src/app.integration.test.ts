@@ -742,4 +742,65 @@ describe.skipIf(!SHOULD_RUN)('dring end-to-end API integration (Postgres + RustF
       await uploadCtx.app.close();
     }
   });
+
+  it('creates, lists, and updates user background via admin user routes', async () => {
+    const email = `bg-user-${uniqueSuffix}@dring.test`;
+    const createRes = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/admin/users',
+      headers: { cookie: adminCookie },
+      payload: {
+        email,
+        name: 'Domain Specialist',
+        password: 'specialist-pass-123',
+        background: '  Healthcare & clinical trial decks  ',
+        roles: ['annotator'],
+      },
+    });
+    expect(createRes.statusCode).toBe(201);
+    const created = createRes.json().user as {
+      id: string;
+      email: string;
+      name: string;
+      background: string;
+      roles: string[];
+    };
+    expect(created.background).toBe('Healthcare & clinical trial decks');
+
+    // PATCH /api/admin/users/:id updates background without touching roles
+    const patchRes = await ctx.app.inject({
+      method: 'PATCH',
+      url: `/api/admin/users/${created.id}`,
+      headers: { cookie: adminCookie },
+      payload: { background: 'Biomedical research & executive strategy slides' },
+    });
+    expect(patchRes.statusCode).toBe(200);
+    expect(patchRes.json().user).toMatchObject({
+      id: created.id,
+      background: 'Biomedical research & executive strategy slides',
+      roles: ['annotator'],
+    });
+
+    // GET /api/admin/users exposes persisted background
+    const listRes = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/admin/users',
+      headers: { cookie: adminCookie },
+    });
+    expect(listRes.statusCode).toBe(200);
+    const listed = (listRes.json().users as Array<{ id: string; background: string }>).find(
+      (u) => u.id === created.id,
+    );
+    expect(listed?.background).toBe('Biomedical research & executive strategy slides');
+
+    // Clearing background back to empty string succeeds
+    const clearRes = await ctx.app.inject({
+      method: 'PATCH',
+      url: `/api/admin/users/${created.id}`,
+      headers: { cookie: adminCookie },
+      payload: { background: '   ' },
+    });
+    expect(clearRes.statusCode).toBe(200);
+    expect(clearRes.json().user.background).toBe('');
+  });
 });

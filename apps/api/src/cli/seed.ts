@@ -30,12 +30,37 @@ import {
 } from '../services/ticket-splitter.js';
 import { renderSyntheticSlideSvg } from './slide-svg-generator.js';
 
-const SEED_USERS: Array<{ email: string; name: string; roles: UserRole[] }> = [
-  { email: 'admin@dring.local', name: 'Avery Chen (Admin)', roles: ['admin', 'viewer', 'reviewer', 'annotator'] },
-  { email: 'annotator1@dring.local', name: 'Maya Lin', roles: ['annotator', 'viewer'] },
-  { email: 'annotator2@dring.local', name: 'Noah Patel', roles: ['annotator', 'viewer'] },
-  { email: 'reviewer1@dring.local', name: 'Elena Rivera', roles: ['reviewer', 'viewer'] },
-  { email: 'viewer1@dring.local', name: 'Samir Okafor', roles: ['viewer'] },
+const SEED_USERS: Array<{ email: string; name: string; background: string; roles: UserRole[] }> = [
+  {
+    email: 'admin@dring.local',
+    name: 'Avery Chen (Admin)',
+    background: 'Evaluation lead, design systems & benchmark methodology',
+    roles: ['admin', 'viewer', 'reviewer', 'annotator'],
+  },
+  {
+    email: 'annotator1@dring.local',
+    name: 'Maya Lin',
+    background: 'B2B SaaS marketing, brand storytelling & product design decks',
+    roles: ['annotator', 'viewer'],
+  },
+  {
+    email: 'annotator2@dring.local',
+    name: 'Noah Patel',
+    background: 'Corporate finance, treasury reviews & STEM university lectures',
+    roles: ['annotator', 'viewer'],
+  },
+  {
+    email: 'reviewer1@dring.local',
+    name: 'Elena Rivera',
+    background: 'Editorial QA & information hierarchy specialist',
+    roles: ['reviewer', 'viewer'],
+  },
+  {
+    email: 'viewer1@dring.local',
+    name: 'Samir Okafor',
+    background: 'Research engineering & model evaluation stakeholder',
+    roles: ['viewer'],
+  },
 ];
 
 const SEED_TASKS = [
@@ -124,6 +149,7 @@ export async function seedDatabase(db: DbClient, s3: S3Service): Promise<{
         .values({
           email: u.email,
           name: u.name,
+          background: u.background,
           passwordHash,
           isActive: true,
         })

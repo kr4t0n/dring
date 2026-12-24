@@ -53,6 +53,7 @@ export interface AuthUser {
   id: string;
   email: string;
   name: string;
+  background: string;
   roles: UserRole[];
 }
 
@@ -157,7 +158,7 @@ export interface ReviewQueueTicketDto {
   sequenceNumber: number;
   status: TicketStatus;
   revision: number;
-  annotator: { id: string; name: string; email: string } | null;
+  annotator: { id: string; name: string; email: string; background: string } | null;
   totalItems: number;
   medianTimeMs: number;
   leftRightRatio: { left: number; right: number; other: number };
@@ -166,7 +167,7 @@ export interface ReviewQueueTicketDto {
 }
 
 export interface ReviewWorkspaceResponse extends TicketWorkspaceResponse {
-  annotator: { id: string; name: string; email: string } | null;
+  annotator: { id: string; name: string; email: string; background: string } | null;
   reviewStats: {
     medianTimeMs: number;
     leftCount: number;
@@ -291,6 +292,7 @@ export interface AdminUserDto {
   id: string;
   email: string;
   name: string;
+  background: string;
   isActive: boolean;
   roles: UserRole[];
   createdAt: string;
@@ -321,9 +323,10 @@ export interface MatchDetailResponse {
     revision: number;
     annotatorId: string | null;
     reviewerId: string | null;
-    annotator: { id: string; name: string; email: string } | null;
-    reviewer: { id: string; name: string; email: string } | null;
+    annotator: { id: string; name: string; email: string; background: string } | null;
+    reviewer: { id: string; name: string; email: string; background: string } | null;
     itemStats: { total: number; ab: number; ba: number; checks: number };
+    domains: string[];
     submittedAt: string | null;
     reviewedAt: string | null;
   }>;

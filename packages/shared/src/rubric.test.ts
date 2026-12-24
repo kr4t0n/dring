@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CreateUserRequestSchema,
   IngestionManifestSchema,
   SubmitReviewRequestSchema,
+  UpdateUserRequestSchema,
+  UpdateUserRolesRequestSchema,
   mapCanonicalToRawChoice,
   mapRawToCanonicalChoice,
   mapRawToCanonicalDimensions,
@@ -78,5 +81,46 @@ describe('contracts validation', () => {
       ],
     });
     expect(parsed.success).toBe(true);
+  });
+
+  it('defaults user background to empty string and enforces max length', () => {
+    const withoutBg = CreateUserRequestSchema.parse({
+      email: 'ann@dring.local',
+      name: 'Annotator',
+      password: 'password123',
+      roles: ['annotator'],
+    });
+    expect(withoutBg.background).toBe('');
+
+    const withBg = CreateUserRequestSchema.parse({
+      email: 'ann@dring.local',
+      name: 'Annotator',
+      password: 'password123',
+      roles: ['annotator'],
+      background: 'Clinical medicine & biomedical slides',
+    });
+    expect(withBg.background).toBe('Clinical medicine & biomedical slides');
+
+    const tooLong = CreateUserRequestSchema.safeParse({
+      email: 'ann@dring.local',
+      name: 'Annotator',
+      password: 'password123',
+      roles: ['annotator'],
+      background: 'a'.repeat(1001),
+    });
+    expect(tooLong.success).toBe(false);
+  });
+
+  it('validates user updates with background and rejects empty PATCH payloads', () => {
+    expect(UpdateUserRequestSchema.safeParse({}).success).toBe(false);
+    expect(
+      UpdateUserRequestSchema.parse({ background: 'Corporate finance & treasury decks' }),
+    ).toEqual({ background: 'Corporate finance & treasury decks' });
+    expect(
+      UpdateUserRolesRequestSchema.parse({
+        roles: ['annotator', 'viewer'],
+        background: 'Marketing decks',
+      }),
+    ).toEqual({ roles: ['annotator', 'viewer'], background: 'Marketing decks' });
   });
 });

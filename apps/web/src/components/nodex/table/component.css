@@ -42,7 +42,7 @@
   .nx-table td {
     padding: var(--nx-space-tableCellPadding);
     border-bottom: var(--nx-stroke-hairline) solid var(--nx-border);
-    vertical-align: top;
+    vertical-align: middle;
   }
 
   .nx-table tbody tr:last-child td {

@@ -36,12 +36,12 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="min-h-screen bg-paper text-ink">
       <header className="border-b border-grid">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 px-page py-5">
-          <div className="flex items-baseline gap-6">
-            <NavLink to="/" className="flex items-baseline gap-2.5">
-              <span className="text-[19px] font-extrabold tracking-[-0.03em] text-ink">dring</span>
-              <span className="text-[9.5px] font-medium uppercase tracking-[0.08em] text-muted">
-                {t('app.subtitle')}
-              </span>
+          <div className="flex items-center gap-6">
+            <NavLink
+              to="/"
+              className="inline-flex items-center text-[19px] font-extrabold leading-none tracking-[-0.03em] text-ink"
+            >
+              dring
             </NavLink>
 
             <nav aria-label={t('app.primaryNavAria')} className="flex items-center gap-1">

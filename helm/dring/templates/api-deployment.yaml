@@ -68,6 +68,8 @@ spec:
               value: {{ .Values.auth.cookieSecure | quote }}
             - name: COOKIE_SAME_SITE
               value: {{ .Values.auth.cookieSameSite | quote }}
+            - name: TRUST_PROXY
+              value: {{ .Values.auth.trustProxy | quote }}
             {{- if .Values.auth.adminEmail }}
             - name: ADMIN_EMAIL
               value: {{ .Values.auth.adminEmail | quote }}

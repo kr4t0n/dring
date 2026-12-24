@@ -37,7 +37,7 @@ declare module 'fastify' {
 
 export async function getUserWithRoles(db: DbClient, userId: string): Promise<AuthUser | null> {
   const [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
-  if (!user || !user.isActive) {
+  if (!user || !user.isActive || user.approvalStatus !== 'approved') {
     return null;
   }
   const roleRows = await db.select().from(userRoles).where(eq(userRoles.userId, user.id));

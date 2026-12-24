@@ -8,6 +8,7 @@ import { AdminPage } from './features/admin/AdminPage';
 import { AnnotateQueuePage } from './features/annotate/AnnotateQueuePage';
 import { AnnotateWorkspacePage } from './features/annotate/AnnotateWorkspacePage';
 import { LoginPage } from './features/auth/LoginPage';
+import { RegisterPage } from './features/auth/RegisterPage';
 import { BenchmarkPage } from './features/benchmark/BenchmarkPage';
 import { GalleryPage } from './features/gallery/GalleryPage';
 import { GalleryPromptPage } from './features/gallery/GalleryPromptPage';
@@ -76,6 +77,7 @@ export function App() {
           <BrowserRouter>
             <Routes>
               <Route path="/login" element={<LoginPage />} />
+              <Route path="/register" element={<RegisterPage />} />
               <Route path="/" element={<DefaultRedirect />} />
 
               <Route

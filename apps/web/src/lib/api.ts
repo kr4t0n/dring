@@ -1,6 +1,7 @@
 import type {
   ArtifactCategory,
   DimensionScores,
+  InviteRole,
   MatchStatus,
   MatchType,
   RawOverallChoice,
@@ -9,6 +10,7 @@ import type {
   RubricDimension,
   SplitConfig,
   TicketStatus,
+  UserApprovalStatus,
   UserRole,
 } from '@dring/shared';
 
@@ -288,14 +290,65 @@ export interface PromptDetailResponse {
   }>;
 }
 
+export interface DuplicateSignalDto {
+  kind: 'same_ip' | 'same_device';
+  matchedUserId: string;
+  matchedName: string;
+  matchedEmail: string;
+}
+
 export interface AdminUserDto {
   id: string;
   email: string;
   name: string;
   background: string;
   isActive: boolean;
+  approvalStatus: UserApprovalStatus;
+  inviteId: string | null;
+  inviteLabel: string | null;
+  inviteCode: string | null;
+  registeredIp: string | null;
+  duplicateSignals: DuplicateSignalDto[];
   roles: UserRole[];
   createdAt: string;
+}
+
+export type InviteMode = 'single_use' | 'cohort';
+export type InviteStatus = 'active' | 'exhausted' | 'expired' | 'revoked';
+
+export interface AdminInviteDto {
+  id: string;
+  code: string;
+  label: string;
+  mode: InviteMode;
+  roles: InviteRole[];
+  maxUses: number;
+  usedCount: number;
+  requireApproval: boolean;
+  allowedEmailDomains: string[];
+  status: InviteStatus;
+  expiresAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+}
+
+export interface InviteCheckResponse {
+  valid: boolean;
+  reason?: 'invalid' | 'revoked' | 'expired' | 'exhausted';
+  invite?: {
+    code: string;
+    label: string;
+    mode: InviteMode;
+    requireApproval: boolean;
+    allowedEmailDomains: string[];
+    roles: InviteRole[];
+    expiresAt: string | null;
+  };
+}
+
+export interface RegisterResponse {
+  status: 'approved' | 'pending';
+  user: AuthUser;
 }
 
 export interface MatchListItemDto {

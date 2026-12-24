@@ -1,9 +1,11 @@
 import { z } from 'zod';
 import {
   ArtifactCategorySchema,
+  InviteRoleSchema,
   MatchTypeSchema,
   RawOverallChoiceSchema,
   ReviewDecisionSchema,
+  UserApprovalStatusSchema,
   UserRoleSchema,
 } from './enums.js';
 import { DimensionScoresSchema } from './rubric.js';
@@ -13,6 +15,44 @@ export const LoginRequestSchema = z.object({
   password: z.string().min(6).max(200),
 });
 export type LoginRequest = z.infer<typeof LoginRequestSchema>;
+
+export const RegisterRequestSchema = z.object({
+  inviteCode: z.string().trim().min(4).max(64),
+  name: z.string().trim().min(1).max(120),
+  email: z.string().trim().email().max(254),
+  password: z.string().min(8).max(200),
+  background: z.string().trim().min(5).max(1000),
+  deviceId: z.string().trim().min(8).max(128).optional(),
+  website: z.string().max(200).optional(),
+});
+export type RegisterRequest = z.infer<typeof RegisterRequestSchema>;
+
+const EmailDomainSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/, 'Invalid email domain');
+
+export const CreateInviteRequestSchema = z
+  .object({
+    label: z.string().trim().min(1).max(120),
+    roles: z.array(InviteRoleSchema).min(1).default(['annotator']),
+    maxUses: z.number().int().min(1).max(1000).default(1),
+    count: z.number().int().min(1).max(50).default(1),
+    requireApproval: z.boolean().optional(),
+    allowedEmailDomains: z.array(EmailDomainSchema).max(20).default([]),
+    expiresInHours: z.number().int().min(1).max(24 * 365).nullable().optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.count > 1 && data.maxUses > 1) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Batch generation (count > 1) is only supported for single-use invites (maxUses = 1).',
+        path: ['count'],
+      });
+    }
+  });
+export type CreateInviteRequest = z.infer<typeof CreateInviteRequestSchema>;
 
 export const CreateUserRequestSchema = z.object({
   email: z.string().email(),
@@ -36,13 +76,15 @@ export const UpdateUserRequestSchema = z
     background: z.string().max(1000).optional(),
     roles: z.array(UserRoleSchema).min(1).optional(),
     isActive: z.boolean().optional(),
+    approvalStatus: UserApprovalStatusSchema.optional(),
   })
   .refine(
     (v) =>
       v.name !== undefined ||
       v.background !== undefined ||
       v.roles !== undefined ||
-      v.isActive !== undefined,
+      v.isActive !== undefined ||
+      v.approvalStatus !== undefined,
     { message: 'At least one field must be provided' },
   );
 export type UpdateUserRequest = z.infer<typeof UpdateUserRequestSchema>;

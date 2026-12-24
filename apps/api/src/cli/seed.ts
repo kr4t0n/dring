@@ -22,6 +22,7 @@ import {
 } from '../db/schema.js';
 import { ensureDefaultSlidesRubric, ingestManifest } from '../services/ingest.js';
 import { hashPassword } from '../services/password.js';
+import { canonicalizeEmail } from '../services/registration.js';
 import { createS3Service, type S3Service } from '../services/s3.js';
 import {
   buildCanonicalMatchPairs,
@@ -148,10 +149,12 @@ export async function seedDatabase(db: DbClient, s3: S3Service): Promise<{
         .insert(users)
         .values({
           email: u.email,
+          canonicalEmail: canonicalizeEmail(u.email),
           name: u.name,
           background: u.background,
           passwordHash,
           isActive: true,
+          approvalStatus: 'approved',
         })
         .returning({ id: users.id });
       if (!inserted) {

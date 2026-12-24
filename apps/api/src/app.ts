@@ -23,6 +23,7 @@ export interface AppContext {
 export async function buildApp(options?: {
   config?: AppConfig;
   logger?: boolean;
+  enableRateLimit?: boolean;
 }): Promise<AppContext> {
   const config = options?.config ?? loadConfig();
   const dbConn = createDbConnection(config.DATABASE_URL);
@@ -30,6 +31,7 @@ export async function buildApp(options?: {
 
   const app = Fastify({
     logger: options?.logger ?? config.NODE_ENV !== 'test',
+    trustProxy: config.TRUST_PROXY,
   });
 
   await app.register(cors, {
@@ -45,7 +47,9 @@ export async function buildApp(options?: {
     service: 'dring-api',
   }));
 
-  registerAuthRoutes(app, config, dbConn.db);
+  registerAuthRoutes(app, config, dbConn.db, {
+    enableRateLimit: options?.enableRateLimit ?? config.NODE_ENV !== 'test',
+  });
   registerUserRoutes(app, dbConn.db);
   registerArtifactRoutes(app, dbConn.db, s3);
   registerMatchRoutes(app, dbConn.db);

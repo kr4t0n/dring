@@ -66,6 +66,9 @@ auth:
   # Use "none" (with cookieSecure: true) when web and API are served from
   # cross-site domains (for example two *.ts.net Tailscale hosts).
   cookieSameSite: "lax"
+  # Trust X-Forwarded-For from the cluster Ingress controller (e.g. Traefik)
+  # for accurate per-IP registration/login rate limiting and duplicate-IP signals.
+  trustProxy: true
   # Comma-separated allowed browser origins. When empty and ingress.web.host
   # is configured, defaults automatically to http(s)://<ingress.web.host>.
   corsOrigin: ""

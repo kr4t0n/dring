@@ -8,6 +8,14 @@ export const USER_ROLES = ['annotator', 'reviewer', 'viewer', 'admin'] as const;
 export const UserRoleSchema = z.enum(USER_ROLES);
 export type UserRole = z.infer<typeof UserRoleSchema>;
 
+export const INVITE_GRANTABLE_ROLES = ['annotator', 'reviewer', 'viewer'] as const;
+export const InviteRoleSchema = z.enum(INVITE_GRANTABLE_ROLES);
+export type InviteRole = z.infer<typeof InviteRoleSchema>;
+
+export const USER_APPROVAL_STATUSES = ['approved', 'pending', 'rejected'] as const;
+export const UserApprovalStatusSchema = z.enum(USER_APPROVAL_STATUSES);
+export type UserApprovalStatus = z.infer<typeof UserApprovalStatusSchema>;
+
 export const ARTIFACT_STATUSES = ['ready', 'archived', 'invalid'] as const;
 export const ArtifactStatusSchema = z.enum(ARTIFACT_STATUSES);
 export type ArtifactStatus = z.infer<typeof ArtifactStatusSchema>;

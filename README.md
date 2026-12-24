@@ -10,6 +10,7 @@
 - **Review Loop (Approve / Reject)**: Reviewers inspect submitted tickets in blind orientation and approve or reject with item-level feedback (no label overrides; rejections increment ticket revision for re-annotation).
 - **Viewer Benchmarks & Gallery**: Bradley-Terry/Elo leaderboard with 95% bootstrap confidence intervals, pairwise win-rate matrix, domain/dimension breakdowns, and prompt-stacked slide gallery with per-model × per-trial comparison and source file download.
 - **Admin Quality & Consistency Analytics**: Inter-annotator agreement (raw agreement, Cohen's kappa, Fleiss' kappa, Krippendorff's alpha), intra-annotator swap consistency, Left/Right position-bias audits, and labeling duration analytics.
+- **Invite-Gated Annotator Recruitment (`/register`)**: Supports both **single-use personal invite links** (`maxUses = 1`, batch-generatable, auto-approve default) and **multi-use cohort links** (`maxUses = N`, admin approval queue default, expiration, allowed email domains, and 1-click revoke). Captures required annotator domain background and guards against multi-registration via canonical email uniqueness (Gmail dot/plus folding), disposable email blocking, per-IP rate limiting, honeypot field, and duplicate IP/browser signal badges in **Admin → Users**.
 - **Bilingual UI (English & Simplified Chinese)**: Instant `EN` / `中文` switcher in the top navigation bar and sign-in screen, with browser-language auto-detection, `localStorage` persistence (`dring.locale`), and localized rubric/status/chart labels across all role workspaces.
 - **Mono Editorial Design System**: Built on `nodex` (`mono-editorial`) monochrome warm-paper tokens (`#F0EFEB` paper, `#1C1C1A` ink) so evaluated slide decks carry 100% of the visual color without UI color-cast bias.
 
@@ -118,6 +119,7 @@ See `.env.example` for the complete list:
 - `DATABASE_URL`: PostgreSQL connection string
 - `API_PORT`, `API_HOST`, `CORS_ORIGIN`: Fastify API binding and CORS origin
 - `JWT_SECRET`, `SESSION_COOKIE_NAME`, `COOKIE_SECURE`, `COOKIE_SAME_SITE`: HTTP-only JWT cookie settings (`COOKIE_SAME_SITE=none` with `COOKIE_SECURE=true` for cross-site domains such as `*.ts.net`)
+- `TRUST_PROXY`, `REGISTER_RATE_LIMIT_MAX`, `LOGIN_RATE_LIMIT_MAX`: Reverse-proxy IP resolution (`TRUST_PROXY=true` behind Traefik/nginx) and per-IP sliding-window rate limits for `/api/auth/register` (default `5`/hr) and `/api/auth/login` (default `20`/15m)
 - `ADMIN_EMAIL`, `ADMIN_PASSWORD`: Optional production bootstrap admin credentials (inserted only on first boot when `users` is empty in non-development mode)
 - `ADMIN_API_TOKEN`: Optional static admin service token (>= 16 chars) accepted via `X-API-Key` or `Authorization: Bearer` for programmatic `admin`/`viewer` API calls (`POST /api/admin/users`, `POST /api/admin/uploads/presign`, `POST /api/admin/ingest`, `POST /api/admin/matches`, `GET /api/benchmark`, `GET /api/admin/analytics`); disabled when unset and blocked from human annotation/review write routes
 - `S3_ENDPOINT`: Internal S3 endpoint used by the API (`http://s3:9000` in Docker)

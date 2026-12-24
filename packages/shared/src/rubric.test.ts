@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CreateInviteRequestSchema,
   CreateUserRequestSchema,
   IngestionManifestSchema,
+  RegisterRequestSchema,
   SubmitReviewRequestSchema,
   UpdateUserRequestSchema,
   UpdateUserRolesRequestSchema,
@@ -122,5 +124,50 @@ describe('contracts validation', () => {
         background: 'Marketing decks',
       }),
     ).toEqual({ roles: ['annotator', 'viewer'], background: 'Marketing decks' });
+  });
+
+  it('requires non-empty domain background for self-registration and rejects admin role on invites', () => {
+    expect(
+      RegisterRequestSchema.safeParse({
+        inviteCode: 'DRING-ABCD-EFGH',
+        name: 'Alice Chen',
+        email: 'alice@example.com',
+        password: 'password123',
+        background: '   ',
+      }).success,
+    ).toBe(false);
+
+    expect(
+      RegisterRequestSchema.safeParse({
+        inviteCode: 'DRING-ABCD-EFGH',
+        name: 'Alice Chen',
+        email: 'alice@example.com',
+        password: 'password123',
+        background: 'B2B SaaS marketing & executive decks',
+      }).success,
+    ).toBe(true);
+
+    expect(
+      CreateInviteRequestSchema.safeParse({
+        label: 'Bad Admin Invite',
+        roles: ['admin'],
+      }).success,
+    ).toBe(false);
+
+    expect(
+      CreateInviteRequestSchema.safeParse({
+        label: 'Invalid Batch Cohort',
+        maxUses: 10,
+        count: 3,
+      }).success,
+    ).toBe(false);
+
+    const cohort = CreateInviteRequestSchema.parse({
+      label: 'Design School Cohort',
+      maxUses: 25,
+      allowedEmailDomains: ['Example.EDU'],
+    });
+    expect(cohort.roles).toEqual(['annotator']);
+    expect(cohort.allowedEmailDomains).toEqual(['example.edu']);
   });
 });

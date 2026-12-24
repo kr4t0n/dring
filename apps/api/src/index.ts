@@ -5,6 +5,7 @@ import { runMigrations } from './db/migrate.js';
 import { userRoles, users } from './db/schema.js';
 import { ensureDefaultSlidesRubric } from './services/ingest.js';
 import { hashPassword } from './services/password.js';
+import { canonicalizeEmail, normalizeEmail } from './services/registration.js';
 
 const BOOTSTRAP_ADMIN_ROLES: UserRole[] = ['admin', 'viewer', 'reviewer', 'annotator'];
 
@@ -27,13 +28,16 @@ async function main() {
         const existing = await dbConn.db.select({ id: users.id }).from(users).limit(1);
         if (existing.length === 0) {
           const passwordHash = await hashPassword(config.ADMIN_PASSWORD);
+          const adminEmail = normalizeEmail(config.ADMIN_EMAIL);
           const [created] = await dbConn.db
             .insert(users)
             .values({
-              email: config.ADMIN_EMAIL,
+              email: adminEmail,
+              canonicalEmail: canonicalizeEmail(adminEmail),
               name: 'Admin',
               passwordHash,
               isActive: true,
+              approvalStatus: 'approved',
             })
             .returning({ id: users.id, email: users.email });
           if (created) {

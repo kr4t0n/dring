@@ -1,6 +1,6 @@
 import type { UserRole } from '@dring/shared';
 import { useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { LanguageSwitcher } from '../../components/layout/LanguageSwitcher';
 import { Alert } from '../../components/nodex/alert/component';
 import { Badge } from '../../components/nodex/badge/component';
@@ -94,6 +94,17 @@ export function LoginPage() {
                 </Button>
               </div>
             </form>
+
+            <Rule className="my-5" dashed />
+            <p className="text-center text-[11px] text-muted">
+              {t('auth.haveInvitePrompt')}{' '}
+              <Link
+                to="/register"
+                className="font-semibold text-ink underline underline-offset-4 hover:text-muted"
+              >
+                {t('auth.registerLink')}
+              </Link>
+            </p>
 
             {import.meta.env.DEV && (
               <>

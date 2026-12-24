@@ -4,6 +4,7 @@ import { buildApp, type AppContext } from './app.js';
 import { loadConfig } from './config.js';
 import { userRoles, users } from './db/schema.js';
 import { hashPassword } from './services/password.js';
+import { canonicalizeEmail } from './services/registration.js';
 
 const SHOULD_RUN = process.env.RUN_INTEGRATION_TESTS === 'true';
 
@@ -46,7 +47,14 @@ describe.skipIf(!SHOULD_RUN)('dring end-to-end API integration (Postgres + RustF
     const passwordHash = await hashPassword('integration-pass-123');
     const [u] = await ctx.dbConn.db
       .insert(users)
-      .values({ email, name, passwordHash, isActive: true })
+      .values({
+        email,
+        canonicalEmail: canonicalizeEmail(email),
+        name,
+        passwordHash,
+        isActive: true,
+        approvalStatus: 'approved',
+      })
       .returning();
     if (!u) throw new Error('Failed to insert user');
     await ctx.dbConn.db.insert(userRoles).values(roles.map((role) => ({ userId: u.id, role })));
@@ -802,5 +810,272 @@ describe.skipIf(!SHOULD_RUN)('dring end-to-end API integration (Postgres + RustF
     });
     expect(clearRes.statusCode).toBe(200);
     expect(clearRes.json().user.background).toBe('');
+  });
+
+  it('supports single-use and cohort invites, anti-abuse checks, duplicate signals, and admin approval', async () => {
+    // 1. Create a single-use invite (auto-approves by default)
+    const singleRes = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/admin/invites',
+      headers: { 'x-api-key': testAdminApiToken },
+      payload: {
+        label: `Personal Invite ${uniqueSuffix}`,
+        roles: ['annotator'],
+        maxUses: 1,
+        expiresInHours: 24,
+      },
+    });
+    expect(singleRes.statusCode).toBe(201);
+    const singleInvite = singleRes.json().invites[0] as {
+      id: string;
+      code: string;
+      mode: string;
+      requireApproval: boolean;
+      status: string;
+    };
+    expect(singleInvite.mode).toBe('single_use');
+    expect(singleInvite.requireApproval).toBe(false);
+    expect(singleInvite.status).toBe('active');
+
+    // Public invite lookup returns valid metadata
+    const checkSingle = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/auth/invites/${singleInvite.code}`,
+    });
+    expect(checkSingle.statusCode).toBe(200);
+    expect(checkSingle.json().valid).toBe(true);
+    expect(checkSingle.json().invite.mode).toBe('single_use');
+
+    // Missing domain background is rejected (400) without consuming invite
+    const missingBg = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: {
+        inviteCode: singleInvite.code,
+        name: 'No Background',
+        email: `nobg-${uniqueSuffix}@example.com`,
+        password: 'strong-password-123',
+        background: '   ',
+      },
+    });
+    expect(missingBg.statusCode).toBe(400);
+
+    // Valid registration on single-use invite immediately authenticates
+    const regSingle = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: {
+        inviteCode: singleInvite.code.toLowerCase(),
+        name: 'Solo Annotator',
+        email: `s.o.l.o.${uniqueSuffix}@gmail.com`,
+        password: 'strong-password-123',
+        background: 'Enterprise strategy & consulting decks',
+        deviceId: `device-solo-${uniqueSuffix}`,
+      },
+    });
+    expect(regSingle.statusCode).toBe(201);
+    expect(regSingle.json().status).toBe('approved');
+    const soloCookie = extractSessionCookie(regSingle.headers);
+    const soloMe = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/auth/me',
+      headers: { cookie: soloCookie },
+    });
+    expect(soloMe.statusCode).toBe(200);
+    expect(soloMe.json().user.roles).toEqual(['annotator']);
+
+    // Reusing exhausted single-use invite fails with 409
+    const reuseSingle = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: {
+        inviteCode: singleInvite.code,
+        name: 'Second Person',
+        email: `second-${uniqueSuffix}@example.com`,
+        password: 'strong-password-123',
+        background: 'Brand design & visual identity',
+      },
+    });
+    expect(reuseSingle.statusCode).toBe(409);
+    expect(reuseSingle.json().code).toBe('INVITE_EXHAUSTED');
+
+    // 2. Create a cohort invite (requires admin approval by default)
+    const cohortRes = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/admin/invites',
+      headers: { cookie: adminCookie },
+      payload: {
+        label: `Recruiting Cohort ${uniqueSuffix}`,
+        roles: ['annotator'],
+        maxUses: 5,
+      },
+    });
+    expect(cohortRes.statusCode).toBe(201);
+    const cohortInvite = cohortRes.json().invites[0] as {
+      id: string;
+      code: string;
+      mode: string;
+      requireApproval: boolean;
+    };
+    expect(cohortInvite.mode).toBe('cohort');
+    expect(cohortInvite.requireApproval).toBe(true);
+
+    // Gmail +alias / dot-folding duplicate of earlier user is blocked (409) without using cohort slot
+    const canonicalDup = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: {
+        inviteCode: cohortInvite.code,
+        name: 'Solo Alias Attempt',
+        email: `solo${uniqueSuffix}+dup@googlemail.com`,
+        password: 'strong-password-123',
+        background: 'Duplicate alias test account',
+      },
+    });
+    expect(canonicalDup.statusCode).toBe(409);
+    expect(canonicalDup.json().code).toBe('EMAIL_EXISTS');
+
+    // Disposable email is blocked (400)
+    const disposable = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: {
+        inviteCode: cohortInvite.code,
+        name: 'Temp Mailer',
+        email: `temp-${uniqueSuffix}@mailinator.com`,
+        password: 'strong-password-123',
+        background: 'Throwaway signup attempt',
+      },
+    });
+    expect(disposable.statusCode).toBe(400);
+    expect(disposable.json().code).toBe('DISPOSABLE_EMAIL');
+
+    // Cohort signup lands in pending approval (no session cookie; login blocked with 403)
+    const sharedDevice = `device-cohort-${uniqueSuffix}`;
+    const cohortSignup1 = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: {
+        inviteCode: cohortInvite.code,
+        name: 'Cohort Applicant One',
+        email: `cohort1-${uniqueSuffix}@example.org`,
+        password: 'strong-password-123',
+        background: 'B2B product marketing & pitch decks',
+        deviceId: sharedDevice,
+      },
+    });
+    expect(cohortSignup1.statusCode).toBe(201);
+    expect(cohortSignup1.json().status).toBe('pending');
+    expect(cohortSignup1.headers['set-cookie']).toBeUndefined();
+    const applicant1Id = cohortSignup1.json().user.id as string;
+
+    const pendingLogin = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: {
+        email: `cohort1-${uniqueSuffix}@example.org`,
+        password: 'strong-password-123',
+      },
+    });
+    expect(pendingLogin.statusCode).toBe(403);
+    expect(pendingLogin.json().code).toBe('ACCOUNT_PENDING');
+
+    // Second applicant from same browser device triggers duplicate signal for admin review
+    const cohortSignup2 = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: {
+        inviteCode: cohortInvite.code,
+        name: 'Cohort Applicant Two',
+        email: `cohort2-${uniqueSuffix}@example.net`,
+        password: 'strong-password-123',
+        background: 'Academic STEM lecture slides',
+        deviceId: sharedDevice,
+      },
+    });
+    expect(cohortSignup2.statusCode).toBe(201);
+    const applicant2Id = cohortSignup2.json().user.id as string;
+
+    const adminUsersRes = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/admin/users',
+      headers: { cookie: adminCookie },
+    });
+    expect(adminUsersRes.statusCode).toBe(200);
+    const adminUsers = adminUsersRes.json().users as Array<{
+      id: string;
+      approvalStatus: string;
+      inviteLabel: string | null;
+      duplicateSignals: Array<{ kind: string; matchedUserId: string }>;
+    }>;
+    const listedApplicant2 = adminUsers.find((u) => u.id === applicant2Id);
+    expect(listedApplicant2?.approvalStatus).toBe('pending');
+    expect(listedApplicant2?.inviteLabel).toBe(`Recruiting Cohort ${uniqueSuffix}`);
+    expect(
+      listedApplicant2?.duplicateSignals.some(
+        (s) => s.kind === 'same_device' && s.matchedUserId === applicant1Id,
+      ),
+    ).toBe(true);
+
+    // Approve applicant 1 -> can now sign in; reject applicant 2 -> remains blocked
+    const approveRes = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/admin/users/${applicant1Id}/approve`,
+      headers: { cookie: adminCookie },
+    });
+    expect(approveRes.statusCode).toBe(200);
+    expect(approveRes.json().user.approvalStatus).toBe('approved');
+
+    const approvedLogin = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: {
+        email: `cohort1-${uniqueSuffix}@example.org`,
+        password: 'strong-password-123',
+      },
+    });
+    expect(approvedLogin.statusCode).toBe(200);
+
+    const rejectRes = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/admin/users/${applicant2Id}/reject`,
+      headers: { cookie: adminCookie },
+    });
+    expect(rejectRes.statusCode).toBe(200);
+    expect(rejectRes.json().user.approvalStatus).toBe('rejected');
+
+    const rejectedLogin = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: {
+        email: `cohort2-${uniqueSuffix}@example.net`,
+        password: 'strong-password-123',
+      },
+    });
+    expect(rejectedLogin.statusCode).toBe(403);
+    expect(rejectedLogin.json().code).toBe('ACCOUNT_REJECTED');
+
+    // Revoking cohort invite immediately blocks new registrations (410)
+    const revokeRes = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/admin/invites/${cohortInvite.id}/revoke`,
+      headers: { cookie: adminCookie },
+    });
+    expect(revokeRes.statusCode).toBe(200);
+    expect(revokeRes.json().invite.status).toBe('revoked');
+
+    const postRevoke = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: {
+        inviteCode: cohortInvite.code,
+        name: 'Late Applicant',
+        email: `late-${uniqueSuffix}@example.org`,
+        password: 'strong-password-123',
+        background: 'Finance & investor updates',
+      },
+    });
+    expect(postRevoke.statusCode).toBe(410);
+    expect(postRevoke.json().code).toBe('INVITE_REVOKED');
   });
 });

@@ -7,6 +7,7 @@ interface AuthContextValue {
   user: AuthUser | null;
   isLoading: boolean;
   login: (email: string, password: string) => Promise<AuthUser>;
+  setSessionUser: (user: AuthUser) => void;
   logout: () => Promise<void>;
   hasRole: (...roles: UserRole[]) => boolean;
 }
@@ -62,6 +63,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     user,
     isLoading: meQuery.isLoading,
     login: (email, password) => loginMutation.mutateAsync({ email, password }),
+    setSessionUser: (nextUser) => {
+      queryClient.setQueryData(['auth', 'me'], nextUser);
+    },
     logout: () => logoutMutation.mutateAsync(),
     hasRole: (...roles) => Boolean(user && roles.some((r) => user.roles.includes(r))),
   };

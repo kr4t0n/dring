@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  type AnyPgColumn,
   boolean,
   check,
   index,
@@ -16,12 +17,18 @@ import {
 import type {
   ArtifactPreviewManifest,
   DimensionScores,
+  InviteRole,
   ReviewItemFeedback,
   RubricDimension,
   SplitConfig,
 } from '@dring/shared';
 
 export const userRoleEnum = pgEnum('user_role', ['annotator', 'reviewer', 'viewer', 'admin']);
+export const userApprovalStatusEnum = pgEnum('user_approval_status', [
+  'approved',
+  'pending',
+  'rejected',
+]);
 export const artifactCategoryEnum = pgEnum('artifact_category', ['slides', 'sheet', 'html']);
 export const artifactStatusEnum = pgEnum('artifact_status', ['ready', 'archived', 'invalid']);
 export const matchTypeEnum = pgEnum('match_type', [
@@ -59,14 +66,52 @@ export const users = pgTable(
   {
     id: uuid('id').defaultRandom().primaryKey(),
     email: text('email').notNull(),
+    canonicalEmail: text('canonical_email').notNull(),
     name: text('name').notNull(),
     background: text('background').notNull().default(''),
     passwordHash: text('password_hash').notNull(),
     isActive: boolean('is_active').notNull().default(true),
+    approvalStatus: userApprovalStatusEnum('approval_status').notNull().default('approved'),
+    inviteId: uuid('invite_id').references((): AnyPgColumn => registrationInvites.id, {
+      onDelete: 'set null',
+    }),
+    registeredIp: text('registered_ip'),
+    registeredDeviceId: text('registered_device_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex('users_email_unique').on(t.email)],
+  (t) => [
+    uniqueIndex('users_email_unique').on(t.email),
+    uniqueIndex('users_canonical_email_unique').on(t.canonicalEmail),
+  ],
+);
+
+export const registrationInvites = pgTable(
+  'registration_invites',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    code: text('code').notNull(),
+    label: text('label').notNull(),
+    roles: jsonb('roles').$type<InviteRole[]>().notNull().default(['annotator']),
+    maxUses: integer('max_uses').notNull().default(1),
+    usedCount: integer('used_count').notNull().default(0),
+    requireApproval: boolean('require_approval').notNull().default(true),
+    allowedEmailDomains: jsonb('allowed_email_domains').$type<string[]>().notNull().default([]),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    createdBy: uuid('created_by').references((): AnyPgColumn => users.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('registration_invites_code_unique').on(t.code),
+    index('registration_invites_created_at_idx').on(t.createdAt),
+    check(
+      'registration_invites_uses_check',
+      sql`${t.usedCount} >= 0 AND ${t.maxUses} >= 1 AND ${t.usedCount} <= ${t.maxUses}`,
+    ),
+  ],
 );
 
 export const userRoles = pgTable(

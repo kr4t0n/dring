@@ -20,6 +20,12 @@ const EnvSchema = z.object({
     .optional()
     .transform((v) => v === 'true'),
   COOKIE_SAME_SITE: z.enum(['lax', 'strict', 'none']).default('lax'),
+  TRUST_PROXY: z
+    .string()
+    .optional()
+    .transform((v) => v === 'true'),
+  REGISTER_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(1000).default(5),
+  LOGIN_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(1000).default(20),
   ADMIN_EMAIL: z
     .string()
     .optional()

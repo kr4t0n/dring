@@ -9,6 +9,7 @@ import { SlideDeckViewer } from './SlideDeckViewer';
 
 export interface CompareSide {
   title: string;
+  badge?: string;
   subtitle?: string;
   preview: SignedPreviewManifest;
   highlighted?: boolean;
@@ -43,6 +44,7 @@ function renderArtifactPreview(
       return (
         <SlideDeckViewer
           title={side.title}
+          badge={side.badge}
           subtitle={side.subtitle}
           slides={side.preview.slides}
           activeSlideIndex={activeIndex}
@@ -55,7 +57,10 @@ function renderArtifactPreview(
     case 'sheet':
       return (
         <div className="rounded-card border border-grid p-5">
-          <h3 className="text-[14px] font-bold text-ink">{side.title}</h3>
+          <div className="flex flex-wrap items-baseline gap-2">
+            <h3 className="text-[14px] font-bold text-ink">{side.title}</h3>
+            {side.badge && <span className="text-[10.5px] text-muted">{side.badge}</span>}
+          </div>
           <div className="mt-3 space-y-3">
             {side.preview.sheets.map((s) => (
               <figure key={s.name} className="overflow-hidden rounded-[10px] border border-grid">
@@ -71,7 +76,10 @@ function renderArtifactPreview(
     case 'html':
       return (
         <div className="rounded-card border border-grid p-5">
-          <h3 className="text-[14px] font-bold text-ink">{side.title}</h3>
+          <div className="flex flex-wrap items-baseline gap-2">
+            <h3 className="text-[14px] font-bold text-ink">{side.title}</h3>
+            {side.badge && <span className="text-[10.5px] text-muted">{side.badge}</span>}
+          </div>
           <div className="mt-3 space-y-3">
             {side.preview.screenshotUrls.map((url, idx) => (
               <img
@@ -242,6 +250,7 @@ export function DualArtifactCompare({
                   total: activeSlides.length,
                 })
           }
+          badge={activeSideData.badge}
           subtitle={activeSideData.subtitle}
           imageUrl={activeSlide.imageUrl}
           imageAlt={t('viewer.zoomedAlt', {

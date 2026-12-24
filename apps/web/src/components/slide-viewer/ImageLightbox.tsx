@@ -22,6 +22,7 @@ export interface ImageLightboxProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
+  badge?: string;
   subtitle?: string;
   imageUrl: string;
   imageAlt: string;
@@ -49,6 +50,7 @@ export function ImageLightbox({
   open,
   onOpenChange,
   title,
+  badge,
   subtitle,
   imageUrl,
   imageAlt,
@@ -311,9 +313,12 @@ export function ImageLightbox({
         {/* Top editorial toolbar */}
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-grid px-6 py-3.5">
           <div className="min-w-0">
-            <h2 className="truncate text-[15px] font-bold tracking-[-0.015em] text-ink">
-              {title}
-            </h2>
+            <div className="flex items-baseline gap-2">
+              <h2 className="truncate text-[15px] font-bold tracking-[-0.015em] text-ink">
+                {title}
+              </h2>
+              {badge && <span className="shrink-0 text-[10.5px] text-muted">{badge}</span>}
+            </div>
             {subtitle && <p className="truncate text-[10.5px] text-muted">{subtitle}</p>}
           </div>
 

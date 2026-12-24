@@ -7,6 +7,7 @@ import { ImageLightbox } from './ImageLightbox';
 
 export interface SlideDeckViewerProps {
   title: string;
+  badge?: string;
   subtitle?: string;
   slides: SignedPreviewSlide[];
   activeSlideIndex: number;
@@ -19,6 +20,7 @@ export interface SlideDeckViewerProps {
 
 export function SlideDeckViewer({
   title,
+  badge,
   subtitle,
   slides,
   activeSlideIndex,
@@ -71,12 +73,15 @@ export function SlideDeckViewer({
         highlighted ? 'border-ink' : 'border-grid',
       ].join(' ')}
     >
-      <div className="mb-3 flex items-baseline justify-between gap-2">
-        <div>
-          <h3 className="text-[14px] font-bold tracking-[-0.015em] text-ink">{title}</h3>
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-baseline gap-2">
+            <h3 className="text-[14px] font-bold tracking-[-0.015em] text-ink">{title}</h3>
+            {badge && <span className="text-[10.5px] text-muted">{badge}</span>}
+          </div>
           {subtitle && <p className="text-[10.5px] text-muted">{subtitle}</p>}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           {!isSingleSlide && (
             <span className="font-mono text-[10.5px] text-muted">
               {safeIndex + 1} / {slides.length}
@@ -201,6 +206,7 @@ export function SlideDeckViewer({
                   total: slides.length,
                 })
           }
+          badge={badge}
           subtitle={subtitle}
           imageUrl={currentSlide.imageUrl}
           imageAlt={t('viewer.zoomedAlt', { title, num: safeIndex + 1 })}

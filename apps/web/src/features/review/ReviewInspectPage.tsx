@@ -234,7 +234,7 @@ export function ReviewInspectPage() {
           currentItem.leftArtifact
             ? {
                 title: t('common.sideLeft'),
-                subtitle:
+                badge:
                   currentItem.annotation?.rawOverallChoice === 'left'
                     ? t('reviewInspect.selectedByAnnotator')
                     : undefined,
@@ -247,7 +247,7 @@ export function ReviewInspectPage() {
           currentItem.rightArtifact
             ? {
                 title: t('common.sideRight'),
-                subtitle:
+                badge:
                   currentItem.annotation?.rawOverallChoice === 'right'
                     ? t('reviewInspect.selectedByAnnotator')
                     : undefined,

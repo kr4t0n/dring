@@ -3,6 +3,10 @@
 @layer tw-base {
   @tailwind base;
 
+  html {
+    scrollbar-gutter: stable;
+  }
+
   html,
   body {
     background-color: var(--nx-bg);

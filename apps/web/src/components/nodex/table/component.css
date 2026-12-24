@@ -70,16 +70,18 @@
     color: var(--nx-muted);
   }
 
-  /* Interactive rows get a hairline that firms up on the left edge, which reads
-   as a pointer without introducing a fill. */
+  /* Interactive rows highlight with a faint gray fill on hover instead of a side bar. */
   .nx-table--interactive tbody tr {
     cursor: pointer;
-    transition: box-shadow var(--nx-motion-toggle-duration)
+  }
+
+  .nx-table--interactive tbody tr td {
+    transition: background-color var(--nx-motion-toggle-duration)
       var(--nx-motion-toggle-easing);
   }
 
-  .nx-table--interactive tbody tr:hover {
-    box-shadow: inset 2px 0 0 var(--nx-ink);
+  .nx-table--interactive tbody tr:hover td {
+    background-color: color-mix(in oklab, var(--nx-grid) 55%, transparent);
   }
 
   .nx-table--interactive tbody tr:focus-within {
@@ -88,7 +90,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .nx-table--interactive tbody tr {
+    .nx-table--interactive tbody tr td {
       transition: none;
     }
   }

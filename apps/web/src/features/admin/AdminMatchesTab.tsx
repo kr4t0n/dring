@@ -111,7 +111,7 @@ export function AdminMatchesTab() {
           : undefined,
       splitConfig: {
         ticketSize: Math.max(1, Math.round(Number(ticketSize) || 8)),
-        overlapCount: Math.max(1, Math.min(100, Math.round(Number(overlapCount) || 2))),
+        overlapCount: Math.max(1, Math.min(10, Math.round(Number(overlapCount) || 2))),
         positionSwapRatio: Math.max(0, Math.min(1, Number(positionSwapRatio))),
         intraRepeatRatio: Math.max(0, Math.min(0.5, Number(intraRepeatRatio))),
         seed: Number.isFinite(Number(seed)) ? Math.round(Number(seed)) : 2026,
@@ -329,7 +329,7 @@ export function AdminMatchesTab() {
               label={t('adminMatches.overlapCountLabel')}
               type="number"
               min={1}
-              max={100}
+              max={10}
               value={overlapCount}
               onChange={(e) => setOverlapCount(Number(e.target.value))}
             />

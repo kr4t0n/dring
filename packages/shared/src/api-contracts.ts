@@ -91,7 +91,7 @@ export type UpdateUserRequest = z.infer<typeof UpdateUserRequestSchema>;
 
 export const SplitConfigSchema = z.object({
   ticketSize: z.number().int().min(1).max(200).default(10),
-  overlapCount: z.number().int().min(1).max(100).default(2),
+  overlapCount: z.number().int().min(1).max(10).default(2),
   positionSwapRatio: z.number().min(0).max(1).default(0.5),
   intraRepeatRatio: z.number().min(0).max(0.5).default(0.1),
   seed: z.number().int().optional(),

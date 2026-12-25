@@ -157,35 +157,4 @@ describe('splitMatchPairsIntoTickets', () => {
     const cfg = { ticketSize: 6, overlapCount: 2, positionSwapRatio: 0.5, intraRepeatRatio: 0.15, seed: 2026 };
     expect(splitMatchPairsIntoTickets(pairIds, cfg)).toEqual(splitMatchPairsIntoTickets(pairIds, cfg));
   });
-
-  it('supports high-overlap calibration cohorts (e.g. overlapCount=23, 2 tickets x 5 items per layer)', () => {
-    const pairIds = makePairIds(8);
-    const result = splitMatchPairsIntoTickets(pairIds, {
-      ticketSize: 4,
-      overlapCount: 23,
-      positionSwapRatio: 0.5,
-      intraRepeatRatio: 0.25,
-      seed: 20261225,
-    });
-
-    expect(result.summary.ticketsPerLayer).toBe(2);
-    expect(result.summary.ticketCount).toBe(46);
-    expect(result.summary.baseItems).toBe(184);
-    expect(result.summary.consistencyCheckItems).toBe(46);
-    expect(result.summary.totalItems).toBe(230);
-
-    for (let layer = 0; layer < 23; layer++) {
-      const layerTickets = result.tickets.filter((t) => t.layerIndex === layer);
-      expect(layerTickets).toHaveLength(2);
-      for (const tk of layerTickets) {
-        expect(tk.items).toHaveLength(5);
-        expect(tk.items.filter((i) => i.isConsistencyCheck)).toHaveLength(1);
-      }
-      const basePairs = layerTickets.flatMap((t) =>
-        t.items.filter((i) => !i.isConsistencyCheck).map((i) => i.matchPairId),
-      );
-      expect(basePairs).toHaveLength(8);
-      expect(new Set(basePairs).size).toBe(8);
-    }
-  });
 });

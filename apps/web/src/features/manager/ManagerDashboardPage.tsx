@@ -3,7 +3,6 @@ import { ChevronDown, ChevronRight, RefreshCw } from 'lucide-react';
 import { Fragment, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Alert } from '../../components/nodex/alert/component';
-import { Badge } from '../../components/nodex/badge/component';
 import { Button } from '../../components/nodex/button/component';
 import { Card, CardBody, CardSubtitle, CardTitle } from '../../components/nodex/card/component';
 import { EmptyState } from '../../components/nodex/empty-state/component';
@@ -448,11 +447,15 @@ export function ManagerDashboardPage() {
                                 {workingCount}
                               </TableCell>
                               <TableCell numeric>
-                                {awaitingCount > 0 ? (
-                                  <Badge variant="solid">{awaitingCount}</Badge>
-                                ) : (
-                                  <span className="text-muted">0</span>
-                                )}
+                                <span
+                                  className={
+                                    awaitingCount > 0
+                                      ? 'font-mono font-bold text-ink'
+                                      : 'font-mono text-muted'
+                                  }
+                                >
+                                  {awaitingCount}
+                                </span>
                               </TableCell>
                               <TableCell numeric>
                                 <span className="font-mono font-semibold text-ink">

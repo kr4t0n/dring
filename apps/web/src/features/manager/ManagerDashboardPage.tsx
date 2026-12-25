@@ -180,9 +180,17 @@ export function ManagerDashboardPage() {
             ))}
           </Select>
 
-          <Button variant="outline" onClick={() => void overviewQuery.refetch()}>
-            <RefreshCw className="h-3.5 w-3.5" />
-            {t('manager.refresh')}
+          <Button
+            variant="outline"
+            className="h-[33px] w-[33px] shrink-0 p-0"
+            aria-label={t('manager.refresh')}
+            title={t('manager.refresh')}
+            disabled={overviewQuery.isFetching}
+            onClick={() => void overviewQuery.refetch()}
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${overviewQuery.isFetching ? 'animate-spin' : ''}`}
+            />
           </Button>
         </div>
       </div>
@@ -320,7 +328,7 @@ export function ManagerDashboardPage() {
                       <TableHead numeric>{t('manager.colRejected')}</TableHead>
                       <TableHead numeric>{t('manager.colAborted')}</TableHead>
                       <TableHead numeric>{t('manager.colMedianTime')}</TableHead>
-                      <TableHead>{t('manager.colLrSplit')}</TableHead>
+                      <TableHead numeric>{t('manager.colLrSplit')}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -404,7 +412,7 @@ export function ManagerDashboardPage() {
                             {ann.tickets.aborted}
                           </TableCell>
                           <TableCell numeric>{formatSeconds(ann.medianTimeMs)}</TableCell>
-                          <TableCell>
+                          <TableCell numeric>
                             <span className="font-mono text-[11px] text-muted">
                               {ann.leftRightRatio.left} / {ann.leftRightRatio.right}
                             </span>
@@ -497,7 +505,7 @@ export function ManagerDashboardPage() {
                       <TableHead>{t('manager.colAnnotator')}</TableHead>
                       <TableHead numeric>{t('manager.colProgress')}</TableHead>
                       <TableHead numeric>{t('manager.colMedianTime')}</TableHead>
-                      <TableHead>{t('manager.colLrSplit')}</TableHead>
+                      <TableHead className="pl-5">{t('manager.colLrSplit')}</TableHead>
                       <TableHead>{t('manager.colReviewer')}</TableHead>
                       <TableHead>{t('manager.colStatus')}</TableHead>
                       <TableHead />
@@ -526,7 +534,7 @@ export function ManagerDashboardPage() {
                           </span>
                         </TableCell>
                         <TableCell numeric>{formatSeconds(tk.medianTimeMs)}</TableCell>
-                        <TableCell>
+                        <TableCell className="pl-5">
                           <span className="font-mono text-[11px] text-muted">
                             {tk.leftRightRatio.left} / {tk.leftRightRatio.right} /{' '}
                             {tk.leftRightRatio.other}

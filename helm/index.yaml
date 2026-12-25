@@ -3,7 +3,7 @@ entries:
   dring:
   - apiVersion: v2
     appVersion: 0.0.7
-    created: "2026-12-25T07:24:15.153280705Z"
+    created: "2026-12-25T07:25:57.551584516Z"
     description: 'dring (Design Arena) — internal blind pairwise evaluation platform
       for comparing model-generated design artifacts. This chart deploys the control
       plane (Fastify API + React web SPA). PostgreSQL and S3-compatible object storage
@@ -29,7 +29,7 @@ entries:
     version: 0.1.8
   - apiVersion: v2
     appVersion: 0.0.6
-    created: "2026-12-25T07:24:15.152501591Z"
+    created: "2026-12-25T07:25:57.549926347Z"
     description: 'dring (Design Arena) — internal blind pairwise evaluation platform
       for comparing model-generated design artifacts. This chart deploys the control
       plane (Fastify API + React web SPA). PostgreSQL and S3-compatible object storage
@@ -55,7 +55,7 @@ entries:
     version: 0.1.7
   - apiVersion: v2
     appVersion: 0.0.5
-    created: "2026-12-25T07:24:15.151670579Z"
+    created: "2026-12-25T07:25:57.549197542Z"
     description: 'dring (Design Arena) — internal blind pairwise evaluation platform
       for comparing model-generated design artifacts. This chart deploys the control
       plane (Fastify API + React web SPA). PostgreSQL and S3-compatible object storage
@@ -81,7 +81,7 @@ entries:
     version: 0.1.6
   - apiVersion: v2
     appVersion: 0.0.4
-    created: "2026-12-25T07:24:15.149798667Z"
+    created: "2026-12-25T07:25:57.548454624Z"
     description: 'dring (Design Arena) — internal blind pairwise evaluation platform
       for comparing model-generated design artifacts. This chart deploys the control
       plane (Fastify API + React web SPA). PostgreSQL and S3-compatible object storage
@@ -107,7 +107,7 @@ entries:
     version: 0.1.5
   - apiVersion: v2
     appVersion: 0.0.3
-    created: "2026-12-25T07:24:15.148978262Z"
+    created: "2026-12-25T07:25:57.547724021Z"
     description: 'dring (Design Arena) — internal blind pairwise evaluation platform
       for comparing model-generated design artifacts. This chart deploys the control
       plane (Fastify API + React web SPA). PostgreSQL and S3-compatible object storage
@@ -133,7 +133,7 @@ entries:
     version: 0.1.4
   - apiVersion: v2
     appVersion: 0.0.2
-    created: "2026-12-25T07:24:15.148244138Z"
+    created: "2026-12-25T07:25:57.546976548Z"
     description: 'dring (Design Arena) — internal blind pairwise evaluation platform
       for comparing model-generated design artifacts. This chart deploys the control
       plane (Fastify API + React web SPA). PostgreSQL and S3-compatible object storage
@@ -159,7 +159,7 @@ entries:
     version: 0.1.3
   - apiVersion: v2
     appVersion: 0.0.1
-    created: "2026-12-25T07:24:15.147480529Z"
+    created: "2026-12-25T07:25:57.546238719Z"
     description: 'dring (Design Arena) — internal blind pairwise evaluation platform
       for comparing model-generated design artifacts. This chart deploys the control
       plane (Fastify API + React web SPA). PostgreSQL and S3-compatible object storage
@@ -185,7 +185,7 @@ entries:
     version: 0.1.2
   - apiVersion: v2
     appVersion: 0.1.0
-    created: "2026-12-25T07:24:15.146702206Z"
+    created: "2026-12-25T07:25:57.545487391Z"
     description: 'dring (Design Arena) — internal blind pairwise evaluation platform
       for comparing model-generated design artifacts. This chart deploys the control
       plane (Fastify API + React web SPA). PostgreSQL and S3-compatible object storage
@@ -211,7 +211,7 @@ entries:
     version: 0.1.1
   - apiVersion: v2
     appVersion: 0.1.0
-    created: "2026-12-25T07:24:15.145815686Z"
+    created: "2026-12-25T07:25:57.544614891Z"
     description: 'dring (Design Arena) — internal blind pairwise evaluation platform
       for comparing model-generated design artifacts. This chart deploys the control
       plane (Fastify API + React web SPA). PostgreSQL and S3-compatible object storage
@@ -235,4 +235,4 @@ entries:
     urls:
     - https://kr4t0n.github.io/dring/helm/dring-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-25T07:24:15.144718648Z"
+generated: "2026-12-25T07:25:57.542817468Z"

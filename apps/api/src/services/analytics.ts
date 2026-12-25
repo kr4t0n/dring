@@ -27,6 +27,8 @@ export interface ComparisonRecord {
   canonicalOverallChoice: CanonicalOverallChoice;
   canonicalDimensionScores: DimensionScores;
   timeSpentMs: number;
+  promptTitle?: string;
+  noteLength?: number;
 }
 
 export interface ModelRatingRow {
@@ -815,4 +817,463 @@ export function computePositionBias(comparisons: readonly ComparisonRecord[]): P
       .map(([id, g]) => summarizeBiasGroup(id, g.name, g.records))
       .sort((a, b) => Math.abs(b.leftBiasPct) - Math.abs(a.leftBiasPct)),
   };
+}
+
+export type AnnotatorQualityFlag =
+  | 'swap_fail'
+  | 'low_consensus'
+  | 'fast_clicker'
+  | 'position_bias'
+  | 'high_tie';
+
+export interface AnnotatorQualityRow {
+  annotatorId: string;
+  annotatorName: string;
+  annotationsCount: number;
+  ticketsCount: number;
+  consensusAgreed: number;
+  consensusTotal: number;
+  consensusRate: number | null;
+  swapChecked: number;
+  swapConsistent: number;
+  swapRate: number | null;
+  leftBiasPct: number;
+  decisiveCount: number;
+  tieBothBadCount: number;
+  tieBothBadPct: number;
+  medianDurationSec: number;
+  fastCount: number;
+  medianNoteChars: number;
+  flags: AnnotatorQualityFlag[];
+}
+
+export interface ContestedPairRow {
+  matchPairId: string;
+  matchId: string;
+  matchName: string;
+  domain: string;
+  promptTitle: string;
+  modelAName: string;
+  modelBName: string;
+  raterCount: number;
+  votesA: number;
+  votesB: number;
+  votesTie: number;
+  votesBothBad: number;
+  consensusPct: number;
+}
+
+export interface ChoiceBreakdown {
+  total: number;
+  decisive: number;
+  decisivePct: number;
+  tie: number;
+  tiePct: number;
+  bothBad: number;
+  bothBadPct: number;
+}
+
+export interface DurationBinRow {
+  label: string;
+  minSec: number;
+  maxSec: number | null;
+  count: number;
+}
+
+export interface DurationStats {
+  count: number;
+  p25Sec: number;
+  medianSec: number;
+  p75Sec: number;
+  p90Sec: number;
+  fastCount: number;
+  fastPct: number;
+  bins: DurationBinRow[];
+}
+
+export interface MatchHealthRow {
+  matchId: string;
+  matchName: string;
+  status: string;
+  totalTickets: number;
+  activeTickets: number;
+  completedTickets: number;
+  completionPct: number;
+  inProgress: number;
+  awaitingReview: number;
+  approved: number;
+  rejected: number;
+  aborted: number;
+  annotationsCount: number;
+  overlappedPairs: number;
+  rawAgreement: number | null;
+  krippendorffAlpha: number | null;
+  swapChecked: number;
+  swapConsistent: number;
+  swapConsistencyRate: number | null;
+  leftBiasPct: number;
+  medianDurationSec: number;
+}
+
+function percentile(sorted: readonly number[], p: number): number {
+  if (sorted.length === 0) return 0;
+  const idx = Math.min(sorted.length - 1, Math.max(0, Math.floor((sorted.length - 1) * p)));
+  return sorted[idx]!;
+}
+
+export function computeChoiceBreakdown(comparisons: readonly ComparisonRecord[]): ChoiceBreakdown {
+  const total = comparisons.length;
+  let decisive = 0;
+  let tie = 0;
+  let bothBad = 0;
+  for (const c of comparisons) {
+    if (c.canonicalOverallChoice === 'A' || c.canonicalOverallChoice === 'B') decisive += 1;
+    else if (c.canonicalOverallChoice === 'tie') tie += 1;
+    else bothBad += 1;
+  }
+  return {
+    total,
+    decisive,
+    decisivePct: total > 0 ? round((decisive / total) * 100, 1) : 0,
+    tie,
+    tiePct: total > 0 ? round((tie / total) * 100, 1) : 0,
+    bothBad,
+    bothBadPct: total > 0 ? round((bothBad / total) * 100, 1) : 0,
+  };
+}
+
+export function computeDurationStats(comparisons: readonly ComparisonRecord[]): DurationStats {
+  const durationsSec = comparisons
+    .map((r) => Math.round(r.timeSpentMs / 1000))
+    .filter((s) => s > 0 && s < 3600)
+    .sort((a, b) => a - b);
+
+  const count = durationsSec.length;
+  const fastCount = durationsSec.filter((s) => s < 20).length;
+
+  const bucketDefs: ReadonlyArray<{ label: string; minSec: number; maxSec: number | null }> = [
+    { label: '<20s', minSec: 0, maxSec: 20 },
+    { label: '20-60s', minSec: 20, maxSec: 60 },
+    { label: '1-2m', minSec: 60, maxSec: 120 },
+    { label: '2-4m', minSec: 120, maxSec: 240 },
+    { label: '4-8m', minSec: 240, maxSec: 480 },
+    { label: '8m+', minSec: 480, maxSec: null },
+  ];
+
+  const bins: DurationBinRow[] = bucketDefs.map((b) => ({
+    label: b.label,
+    minSec: b.minSec,
+    maxSec: b.maxSec,
+    count: durationsSec.filter((s) => s >= b.minSec && (b.maxSec === null || s < b.maxSec)).length,
+  }));
+
+  return {
+    count,
+    p25Sec: percentile(durationsSec, 0.25),
+    medianSec: percentile(durationsSec, 0.5),
+    p75Sec: percentile(durationsSec, 0.75),
+    p90Sec: percentile(durationsSec, 0.9),
+    fastCount,
+    fastPct: count > 0 ? round((fastCount / count) * 100, 1) : 0,
+    bins,
+  };
+}
+
+/**
+ * Computes per-annotator quality scorecard including leave-one-out peer consensus,
+ * hidden swap consistency, L/R position bias, pace, rationale length, and risk flags.
+ */
+export function computeAnnotatorQuality(
+  comparisons: readonly ComparisonRecord[],
+): AnnotatorQualityRow[] {
+  const baseByPair = new Map<string, Map<string, ComparisonRecord>>();
+  const byAnnotator = new Map<string, { name: string; records: ComparisonRecord[] }>();
+
+  for (const c of comparisons) {
+    const entry = byAnnotator.get(c.annotatorId) ?? { name: c.annotatorName, records: [] };
+    entry.records.push(c);
+    byAnnotator.set(c.annotatorId, entry);
+
+    if (!c.isConsistencyCheck) {
+      let pairMap = baseByPair.get(c.matchPairId);
+      if (!pairMap) {
+        pairMap = new Map();
+        baseByPair.set(c.matchPairId, pairMap);
+      }
+      pairMap.set(c.annotatorId, c);
+    }
+  }
+
+  // Leave-one-out peer consensus per annotator
+  const consensusByAnn = new Map<string, { agreed: number; total: number }>();
+  for (const pairMap of baseByPair.values()) {
+    if (pairMap.size < 2) continue;
+    const entries = [...pairMap.entries()];
+    for (const [annId, rec] of entries) {
+      const peerCounts = new Map<CanonicalOverallChoice, number>();
+      for (const [otherId, otherRec] of entries) {
+        if (otherId === annId) continue;
+        peerCounts.set(
+          otherRec.canonicalOverallChoice,
+          (peerCounts.get(otherRec.canonicalOverallChoice) ?? 0) + 1,
+        );
+      }
+      // Find strictly unique peer mode (skip ambiguous peer ties like 1A vs 1B)
+      let topChoice: CanonicalOverallChoice | null = null;
+      let topCount = 0;
+      let tied = false;
+      for (const [choice, cnt] of peerCounts.entries()) {
+        if (cnt > topCount) {
+          topChoice = choice;
+          topCount = cnt;
+          tied = false;
+        } else if (cnt === topCount) {
+          tied = true;
+        }
+      }
+      if (!topChoice || tied) continue;
+      const bucket = consensusByAnn.get(annId) ?? { agreed: 0, total: 0 };
+      bucket.total += 1;
+      if (rec.canonicalOverallChoice === topChoice) bucket.agreed += 1;
+      consensusByAnn.set(annId, bucket);
+    }
+  }
+
+  const swap = computeSwapConsistency(comparisons);
+  const swapByAnn = new Map(swap.byAnnotator.map((s) => [s.annotatorId, s]));
+
+  const rows: AnnotatorQualityRow[] = [];
+  for (const [annotatorId, { name, records }] of byAnnotator.entries()) {
+    const ticketsSet = new Set(records.map((r) => r.ticketId));
+    let leftCount = 0;
+    let rightCount = 0;
+    let tieBothBadCount = 0;
+    const durationsSec: number[] = [];
+    const noteLengths: number[] = [];
+
+    for (const r of records) {
+      if (r.rawOverallChoice === 'left') leftCount += 1;
+      else if (r.rawOverallChoice === 'right') rightCount += 1;
+      else tieBothBadCount += 1;
+
+      const sec = Math.round(r.timeSpentMs / 1000);
+      if (sec > 0 && sec < 3600) durationsSec.push(sec);
+      if (typeof r.noteLength === 'number') noteLengths.push(r.noteLength);
+    }
+
+    durationsSec.sort((a, b) => a - b);
+    noteLengths.sort((a, b) => a - b);
+
+    const annotationsCount = records.length;
+    const decisiveCount = leftCount + rightCount;
+    const leftBiasPct =
+      decisiveCount > 0 ? round(((leftCount - rightCount) / decisiveCount) * 100, 1) : 0;
+    const tieBothBadPct =
+      annotationsCount > 0 ? round((tieBothBadCount / annotationsCount) * 100, 1) : 0;
+    const medianDurationSec = percentile(durationsSec, 0.5);
+    const fastCount = durationsSec.filter((s) => s < 20).length;
+    const medianNoteChars = percentile(noteLengths, 0.5);
+
+    const cons = consensusByAnn.get(annotatorId) ?? { agreed: 0, total: 0 };
+    const consensusRate = cons.total > 0 ? round((cons.agreed / cons.total) * 100, 1) : null;
+
+    const sw = swapByAnn.get(annotatorId);
+    const swapChecked = sw?.checkedCount ?? 0;
+    const swapConsistent = sw?.consistentCount ?? 0;
+    const swapRate = sw?.consistencyRate ?? null;
+
+    const flags: AnnotatorQualityFlag[] = [];
+    if (swapChecked > 0 && swapConsistent < swapChecked) {
+      flags.push('swap_fail');
+    }
+    if (cons.total >= 5 && consensusRate !== null && consensusRate < 50) {
+      flags.push('low_consensus');
+    }
+    if (
+      annotationsCount >= 5 &&
+      ((medianDurationSec > 0 && medianDurationSec < 25) ||
+        (durationsSec.length > 0 && fastCount / durationsSec.length >= 0.3))
+    ) {
+      flags.push('fast_clicker');
+    }
+    if (decisiveCount >= 10 && Math.abs(leftBiasPct) >= 35) {
+      flags.push('position_bias');
+    }
+    if (annotationsCount >= 5 && tieBothBadPct >= 30) {
+      flags.push('high_tie');
+    }
+
+    rows.push({
+      annotatorId,
+      annotatorName: name,
+      annotationsCount,
+      ticketsCount: ticketsSet.size,
+      consensusAgreed: cons.agreed,
+      consensusTotal: cons.total,
+      consensusRate,
+      swapChecked,
+      swapConsistent,
+      swapRate,
+      leftBiasPct,
+      decisiveCount,
+      tieBothBadCount,
+      tieBothBadPct,
+      medianDurationSec,
+      fastCount,
+      medianNoteChars,
+      flags,
+    });
+  }
+
+  // Highest-risk annotators first, then lowest consensus, then highest volume
+  return rows.sort((a, b) => {
+    if (b.flags.length !== a.flags.length) return b.flags.length - a.flags.length;
+    const aSwapFail = a.flags.includes('swap_fail') ? 1 : 0;
+    const bSwapFail = b.flags.includes('swap_fail') ? 1 : 0;
+    if (bSwapFail !== aSwapFail) return bSwapFail - aSwapFail;
+    const aCons = a.consensusRate ?? 101;
+    const bCons = b.consensusRate ?? 101;
+    if (aCons !== bCons) return aCons - bCons;
+    return b.annotationsCount - a.annotationsCount || a.annotatorName.localeCompare(b.annotatorName);
+  });
+}
+
+/**
+ * Finds the most contested overlapped pairs (lowest leading-choice consensus %)
+ * so admins can distinguish genuinely ambiguous slide pairs from noisy raters.
+ */
+export function computeContestedPairs(
+  comparisons: readonly ComparisonRecord[],
+  limit = 12,
+): ContestedPairRow[] {
+  const baseByPair = new Map<string, Map<string, ComparisonRecord>>();
+  for (const c of comparisons) {
+    if (c.isConsistencyCheck) continue;
+    let map = baseByPair.get(c.matchPairId);
+    if (!map) {
+      map = new Map();
+      baseByPair.set(c.matchPairId, map);
+    }
+    map.set(c.annotatorId, c);
+  }
+
+  const allOverlapped: ContestedPairRow[] = [];
+  for (const [matchPairId, map] of baseByPair.entries()) {
+    if (map.size < 2) continue;
+    const recs = [...map.values()];
+    const first = recs[0]!;
+    let votesA = 0;
+    let votesB = 0;
+    let votesTie = 0;
+    let votesBothBad = 0;
+    for (const r of recs) {
+      if (r.canonicalOverallChoice === 'A') votesA += 1;
+      else if (r.canonicalOverallChoice === 'B') votesB += 1;
+      else if (r.canonicalOverallChoice === 'tie') votesTie += 1;
+      else votesBothBad += 1;
+    }
+    const raterCount = recs.length;
+    const maxVotes = Math.max(votesA, votesB, votesTie, votesBothBad);
+    const consensusPct = round((maxVotes / raterCount) * 100, 1);
+
+    allOverlapped.push({
+      matchPairId,
+      matchId: first.matchId,
+      matchName: first.matchName,
+      domain: first.domain,
+      promptTitle: first.promptTitle ?? first.domain,
+      modelAName: first.modelAName,
+      modelBName: first.modelBName,
+      raterCount,
+      votesA,
+      votesB,
+      votesTie,
+      votesBothBad,
+      consensusPct,
+    });
+  }
+
+  // Prefer pairs with >= 3 raters when available so 1v1 splits don't crowd out 5v5 splits
+  const hasRichOverlap = allOverlapped.some((p) => p.raterCount >= 3);
+  const pool = hasRichOverlap
+    ? allOverlapped.filter((p) => p.raterCount >= 3)
+    : allOverlapped;
+
+  return pool
+    .filter((p) => p.consensusPct < 100)
+    .sort((a, b) => a.consensusPct - b.consensusPct || b.raterCount - a.raterCount)
+    .slice(0, limit);
+}
+
+export function computeMatchHealthSummaries(
+  matchesList: ReadonlyArray<{ id: string; name: string; status: string }>,
+  ticketsList: ReadonlyArray<{ matchId: string; status: string }>,
+  comparisons: readonly ComparisonRecord[],
+): MatchHealthRow[] {
+  const ticketsByMatch = new Map<string, Array<{ status: string }>>();
+  for (const t of ticketsList) {
+    const arr = ticketsByMatch.get(t.matchId) ?? [];
+    arr.push(t);
+    ticketsByMatch.set(t.matchId, arr);
+  }
+
+  const recordsByMatch = new Map<string, ComparisonRecord[]>();
+  for (const r of comparisons) {
+    const arr = recordsByMatch.get(r.matchId) ?? [];
+    arr.push(r);
+    recordsByMatch.set(r.matchId, arr);
+  }
+
+  return matchesList.map((m) => {
+    const mTickets = ticketsByMatch.get(m.id) ?? [];
+    const mRecs = recordsByMatch.get(m.id) ?? [];
+
+    let inProgress = 0;
+    let awaitingReview = 0;
+    let approved = 0;
+    let rejected = 0;
+    let aborted = 0;
+    for (const tk of mTickets) {
+      if (tk.status === 'assigned' || tk.status === 'in_progress') inProgress += 1;
+      else if (tk.status === 'submitted' || tk.status === 'in_review') awaitingReview += 1;
+      else if (tk.status === 'approved') approved += 1;
+      else if (tk.status === 'rejected') rejected += 1;
+      else if (tk.status === 'aborted') aborted += 1;
+    }
+
+    const totalTickets = mTickets.length;
+    const activeTickets = totalTickets - aborted;
+    const completedTickets = awaitingReview + approved + rejected;
+    const completionPct =
+      activeTickets > 0 ? round((completedTickets / activeTickets) * 100, 1) : 0;
+
+    const agr = computeInterAnnotatorAgreement(mRecs, []);
+    const sw = computeSwapConsistency(mRecs);
+    const bias = computePositionBias(mRecs);
+    const dur = computeDurationStats(mRecs);
+
+    return {
+      matchId: m.id,
+      matchName: m.name,
+      status: m.status,
+      totalTickets,
+      activeTickets,
+      completedTickets,
+      completionPct,
+      inProgress,
+      awaitingReview,
+      approved,
+      rejected,
+      aborted,
+      annotationsCount: mRecs.length,
+      overlappedPairs: agr.overlappedPairCount,
+      rawAgreement: agr.rawAgreement,
+      krippendorffAlpha: agr.krippendorffAlphaNominal,
+      swapChecked: sw.checkedPairCount,
+      swapConsistent: sw.consistentCount,
+      swapConsistencyRate: sw.consistencyRate,
+      leftBiasPct: bias.overall.leftBiasPct,
+      medianDurationSec: dur.medianSec,
+    };
+  });
 }

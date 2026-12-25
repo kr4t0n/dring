@@ -1,11 +1,16 @@
 import { AnalyticsFilterQuerySchema, DEFAULT_SLIDES_RUBRIC_DIMENSIONS } from '@dring/shared';
-import { eq } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { DbClient } from '../db/index.js';
-import { ticketReviews, tickets, users } from '../db/schema.js';
+import { matches, ticketReviews, tickets, users } from '../db/schema.js';
 import { requireAnyRole } from '../plugins/auth.js';
 import {
+  computeAnnotatorQuality,
+  computeChoiceBreakdown,
+  computeContestedPairs,
+  computeDurationStats,
   computeInterAnnotatorAgreement,
+  computeMatchHealthSummaries,
   computePositionBias,
   computeSwapConsistency,
 } from '../services/analytics.js';
@@ -21,31 +26,44 @@ export function registerAdminAnalyticsRoutes(app: FastifyInstance, db: DbClient)
       return reply.code(400).send({ error: 'Invalid analytics filters' });
     }
 
-    const records = await loadComparisonRecords(db, {
-      domain: parsed.data.domain,
-      matchId: parsed.data.matchId,
-      includeUnapproved: parsed.data.includeUnapproved,
-      from: parsed.data.from,
-      to: parsed.data.to,
-    });
+    const [records, allTickets, allMatches, allReviews] = await Promise.all([
+      loadComparisonRecords(db, {
+        domain: parsed.data.domain,
+        matchId: parsed.data.matchId,
+        includeUnapproved: parsed.data.includeUnapproved,
+        from: parsed.data.from,
+        to: parsed.data.to,
+      }),
+      parsed.data.matchId
+        ? db.select().from(tickets).where(eq(tickets.matchId, parsed.data.matchId))
+        : db.select().from(tickets),
+      parsed.data.matchId
+        ? db
+            .select({ id: matches.id, name: matches.name, status: matches.status })
+            .from(matches)
+            .where(eq(matches.id, parsed.data.matchId))
+        : db
+            .select({ id: matches.id, name: matches.name, status: matches.status })
+            .from(matches)
+            .orderBy(desc(matches.createdAt)),
+      db
+        .select({
+          review: ticketReviews,
+          reviewerName: users.name,
+        })
+        .from(ticketReviews)
+        .innerJoin(users, eq(ticketReviews.reviewerId, users.id)),
+    ]);
 
     const dimensions = DEFAULT_SLIDES_RUBRIC_DIMENSIONS.map((d) => d.key);
     const agreement = computeInterAnnotatorAgreement(records, dimensions);
     const swapConsistency = computeSwapConsistency(records);
     const positionBias = computePositionBias(records);
-
-    // Review health metrics
-    const allTickets = parsed.data.matchId
-      ? await db.select().from(tickets).where(eq(tickets.matchId, parsed.data.matchId))
-      : await db.select().from(tickets);
-
-    const allReviews = await db
-      .select({
-        review: ticketReviews,
-        reviewerName: users.name,
-      })
-      .from(ticketReviews)
-      .innerJoin(users, eq(ticketReviews.reviewerId, users.id));
+    const choiceBreakdown = computeChoiceBreakdown(records);
+    const durationStats = computeDurationStats(records);
+    const annotatorQuality = computeAnnotatorQuality(records);
+    const contestedPairs = computeContestedPairs(records, 12);
+    const matchSummaries = computeMatchHealthSummaries(allMatches, allTickets, records);
 
     const activeTicketIdSet = new Set(
       allTickets.filter((t) => t.status !== 'aborted').map((t) => t.id),
@@ -61,31 +79,25 @@ export function registerAdminAnalyticsRoutes(app: FastifyInstance, db: DbClient)
       statusCounts[t.status] = (statusCounts[t.status] ?? 0) + 1;
     }
 
-    const durationsSec = records
-      .map((r) => Math.round(r.timeSpentMs / 1000))
-      .filter((s) => s > 0 && s < 3600);
-
-    // Build duration histogram buckets in seconds for Mono Editorial rung-histogram
-    const durationBins = [
-      { label: '0-10s', min: 0, max: 10 },
-      { label: '10-20s', min: 10, max: 20 },
-      { label: '20-30s', min: 20, max: 30 },
-      { label: '30-45s', min: 30, max: 45 },
-      { label: '45-60s', min: 45, max: 60 },
-      { label: '60s+', min: 60, max: Infinity },
-    ].map((bin) => ({
-      label: bin.label,
-      count: durationsSec.filter((s) => s >= bin.min && s < bin.max).length,
-    }));
-
-    const sortedSec = [...durationsSec].sort((a, b) => a - b);
-    const medianDurationSec =
-      sortedSec.length > 0 ? sortedSec[Math.floor(sortedSec.length / 2)]! : 0;
+    const activeTicketsCount = activeTicketIdSet.size;
+    const completedTicketsCount = allTickets.filter(
+      (t) =>
+        t.status === 'submitted' ||
+        t.status === 'in_review' ||
+        t.status === 'approved' ||
+        t.status === 'rejected',
+    ).length;
 
     return reply.send({
       overview: {
         totalAnnotations: records.length,
         totalTickets: allTickets.length,
+        activeTickets: activeTicketsCount,
+        completedTickets: completedTicketsCount,
+        completionPct:
+          activeTicketsCount > 0
+            ? Math.round((completedTicketsCount / activeTicketsCount) * 1000) / 10
+            : 0,
         ticketStatusCounts: statusCounts,
         approvedReviews: approvedCount,
         rejectedReviews: rejectedCount,
@@ -93,12 +105,19 @@ export function registerAdminAnalyticsRoutes(app: FastifyInstance, db: DbClient)
           approvedCount + rejectedCount > 0
             ? Math.round((approvedCount / (approvedCount + rejectedCount)) * 1000) / 10
             : null,
-        medianDurationSec,
+        medianDurationSec: durationStats.medianSec,
+        flaggedAnnotatorsCount: annotatorQuality.filter((a) => a.flags.length > 0).length,
+        activeAnnotatorsCount: annotatorQuality.length,
       },
       agreement,
       swapConsistency,
       positionBias,
-      durationBins,
+      choiceBreakdown,
+      durationStats,
+      durationBins: durationStats.bins.map((b) => ({ label: b.label, count: b.count })),
+      matchSummaries,
+      annotatorQuality,
+      contestedPairs,
     });
   });
 }

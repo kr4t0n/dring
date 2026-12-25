@@ -576,15 +576,88 @@ export interface PositionBiasRowDto {
   leftBiasPct: number;
 }
 
+export type AnnotatorQualityFlagDto =
+  | 'swap_fail'
+  | 'low_consensus'
+  | 'fast_clicker'
+  | 'position_bias'
+  | 'high_tie';
+
+export interface AnnotatorQualityRowDto {
+  annotatorId: string;
+  annotatorName: string;
+  annotationsCount: number;
+  ticketsCount: number;
+  consensusAgreed: number;
+  consensusTotal: number;
+  consensusRate: number | null;
+  swapChecked: number;
+  swapConsistent: number;
+  swapRate: number | null;
+  leftBiasPct: number;
+  decisiveCount: number;
+  tieBothBadCount: number;
+  tieBothBadPct: number;
+  medianDurationSec: number;
+  fastCount: number;
+  medianNoteChars: number;
+  flags: AnnotatorQualityFlagDto[];
+}
+
+export interface ContestedPairRowDto {
+  matchPairId: string;
+  matchId: string;
+  matchName: string;
+  domain: string;
+  promptTitle: string;
+  modelAName: string;
+  modelBName: string;
+  raterCount: number;
+  votesA: number;
+  votesB: number;
+  votesTie: number;
+  votesBothBad: number;
+  consensusPct: number;
+}
+
+export interface MatchHealthRowDto {
+  matchId: string;
+  matchName: string;
+  status: string;
+  totalTickets: number;
+  activeTickets: number;
+  completedTickets: number;
+  completionPct: number;
+  inProgress: number;
+  awaitingReview: number;
+  approved: number;
+  rejected: number;
+  aborted: number;
+  annotationsCount: number;
+  overlappedPairs: number;
+  rawAgreement: number | null;
+  krippendorffAlpha: number | null;
+  swapChecked: number;
+  swapConsistent: number;
+  swapConsistencyRate: number | null;
+  leftBiasPct: number;
+  medianDurationSec: number;
+}
+
 export interface AdminAnalyticsResponse {
   overview: {
     totalAnnotations: number;
     totalTickets: number;
+    activeTickets: number;
+    completedTickets: number;
+    completionPct: number;
     ticketStatusCounts: Record<string, number>;
     approvedReviews: number;
     rejectedReviews: number;
     approvalRate: number | null;
     medianDurationSec: number;
+    flaggedAnnotatorsCount: number;
+    activeAnnotatorsCount: number;
   };
   agreement: {
     overlappedPairCount: number;
@@ -630,7 +703,29 @@ export interface AdminAnalyticsResponse {
     byAnnotator: PositionBiasRowDto[];
     byMatch: PositionBiasRowDto[];
   };
+  choiceBreakdown: {
+    total: number;
+    decisive: number;
+    decisivePct: number;
+    tie: number;
+    tiePct: number;
+    bothBad: number;
+    bothBadPct: number;
+  };
+  durationStats: {
+    count: number;
+    p25Sec: number;
+    medianSec: number;
+    p75Sec: number;
+    p90Sec: number;
+    fastCount: number;
+    fastPct: number;
+    bins: Array<{ label: string; minSec: number; maxSec: number | null; count: number }>;
+  };
   durationBins: Array<{ label: string; count: number }>;
+  matchSummaries: MatchHealthRowDto[];
+  annotatorQuality: AnnotatorQualityRowDto[];
+  contestedPairs: ContestedPairRowDto[];
 }
 
 export interface MatchPreviewResponse {

@@ -134,6 +134,8 @@ export async function loadComparisonRecords(
       canonicalOverallChoice: row.annotation.canonicalOverallChoice,
       canonicalDimensionScores: row.annotation.canonicalDimensionScores,
       timeSpentMs: row.annotation.timeSpentMs,
+      promptTitle: row.task.title,
+      noteLength: row.annotation.note.trim().length,
     });
   }
 

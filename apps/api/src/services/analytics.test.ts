@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
+  computeAnnotatorQuality,
+  computeChoiceBreakdown,
   computeCohensKappa,
+  computeContestedPairs,
   computeDimensionProfiles,
+  computeDurationStats,
   computeFleissKappa,
   computeInterAnnotatorAgreement,
   computeKrippendorffAlpha,
+  computeMatchHealthSummaries,
   computeModelLeaderboard,
   computePositionBias,
   computeSwapConsistency,
@@ -229,5 +234,116 @@ describe('Inter-annotator agreement metrics', () => {
     expect(bias.overall.leftCount).toBe(2);
     expect(bias.overall.rightCount).toBe(3);
     expect(bias.overall.leftBiasPct).toBe(-20);
+  });
+
+  it('computes annotator quality scorecard, leave-one-out peer consensus, contested pairs, duration percentiles, and match health', () => {
+    const records: ComparisonRecord[] = [];
+    // 6 pairs rated by 3 annotators: Maya & Noah always agree on A, Rogue disagrees on 5/6 & clicks fast + fails a swap check
+    for (let i = 1; i <= 6; i++) {
+      records.push(
+        makeRecord({
+          matchId: 'm1',
+          matchName: 'Calibration Wave 1',
+          matchPairId: `p${i}`,
+          promptTitle: `Deck Prompt ${i}`,
+          ticketId: 't-maya',
+          annotatorId: 'a-maya',
+          annotatorName: 'Maya',
+          rawOverallChoice: i % 2 === 0 ? 'left' : 'right',
+          canonicalOverallChoice: 'A',
+          timeSpentMs: 140_000,
+          noteLength: 85,
+        }),
+        makeRecord({
+          matchId: 'm1',
+          matchName: 'Calibration Wave 1',
+          matchPairId: `p${i}`,
+          promptTitle: `Deck Prompt ${i}`,
+          ticketId: 't-noah',
+          annotatorId: 'a-noah',
+          annotatorName: 'Noah',
+          rawOverallChoice: i % 2 === 0 ? 'right' : 'left',
+          canonicalOverallChoice: 'A',
+          timeSpentMs: 210_000,
+          noteLength: 60,
+        }),
+        makeRecord({
+          matchId: 'm1',
+          matchName: 'Calibration Wave 1',
+          matchPairId: `p${i}`,
+          promptTitle: `Deck Prompt ${i}`,
+          ticketId: 't-rogue',
+          annotatorId: 'a-rogue',
+          annotatorName: 'Rogue',
+          rawOverallChoice: 'left',
+          canonicalOverallChoice: i === 1 ? 'A' : 'B',
+          timeSpentMs: 12_000,
+          noteLength: 4,
+        }),
+      );
+    }
+    // Rogue fails a hidden swap check on p1
+    records.push(
+      makeRecord({
+        matchId: 'm1',
+        matchName: 'Calibration Wave 1',
+        matchPairId: 'p1',
+        promptTitle: 'Deck Prompt 1',
+        ticketId: 't-rogue',
+        ticketItemId: 'item-swap',
+        annotatorId: 'a-rogue',
+        annotatorName: 'Rogue',
+        isConsistencyCheck: true,
+        displayOrder: 'BA',
+        rawOverallChoice: 'left',
+        canonicalOverallChoice: 'B',
+        timeSpentMs: 10_000,
+        noteLength: 2,
+      }),
+    );
+
+    const quality = computeAnnotatorQuality(records);
+    // Rogue should be sorted first (most flags: swap_fail, low_consensus, fast_clicker)
+    expect(quality[0]!.annotatorName).toBe('Rogue');
+    expect(quality[0]!.flags).toContain('swap_fail');
+    expect(quality[0]!.flags).toContain('low_consensus');
+    expect(quality[0]!.flags).toContain('fast_clicker');
+    expect(quality[0]!.consensusAgreed).toBe(1);
+    expect(quality[0]!.consensusTotal).toBe(6);
+
+    const maya = quality.find((q) => q.annotatorName === 'Maya')!;
+    expect(maya.flags).toEqual([]);
+    expect(maya.medianNoteChars).toBe(85);
+
+    const contested = computeContestedPairs(records);
+    // Pairs p2..p6 are split 2A / 1B (66.7% consensus), p1 is unanimous 3A (excluded)
+    expect(contested.length).toBe(5);
+    expect(contested[0]!.consensusPct).toBe(66.7);
+    expect(contested[0]!.votesA).toBe(2);
+    expect(contested[0]!.votesB).toBe(1);
+
+    const choice = computeChoiceBreakdown(records);
+    expect(choice.total).toBe(19);
+    expect(choice.decisivePct).toBe(100);
+
+    const dur = computeDurationStats(records);
+    expect(dur.fastCount).toBe(7); // Rogue's 7 fast answers (<20s)
+    expect(dur.bins.find((b) => b.label === '<20s')?.count).toBe(7);
+    expect(dur.bins.find((b) => b.label === '2-4m')?.count).toBe(12); // Maya 140s + Noah 210s
+
+    const matchesSummary = computeMatchHealthSummaries(
+      [{ id: 'm1', name: 'Calibration Wave 1', status: 'active' }],
+      [
+        { matchId: 'm1', status: 'submitted' },
+        { matchId: 'm1', status: 'approved' },
+        { matchId: 'm1', status: 'in_progress' },
+        { matchId: 'm1', status: 'aborted' },
+      ],
+      records,
+    );
+    expect(matchesSummary[0]!.activeTickets).toBe(3);
+    expect(matchesSummary[0]!.completedTickets).toBe(2);
+    expect(matchesSummary[0]!.completionPct).toBe(66.7);
+    expect(matchesSummary[0]!.swapConsistencyRate).toBe(0);
   });
 });

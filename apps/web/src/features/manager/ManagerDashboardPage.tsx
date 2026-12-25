@@ -434,7 +434,6 @@ export function ManagerDashboardPage() {
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <CardTitle>{t('manager.ticketsTitle')}</CardTitle>
-                  <Badge variant="outline">{filteredTickets.length}</Badge>
                   {focusedAnnotator && (
                     <Badge variant="solid">
                       {t('manager.ticketsFilteredBy', { name: focusedAnnotator.name })}

@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { RefreshCw, X } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { ChevronDown, ChevronRight, RefreshCw } from 'lucide-react';
+import { Fragment, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Alert } from '../../components/nodex/alert/component';
 import { Badge } from '../../components/nodex/badge/component';
@@ -31,6 +31,9 @@ import { useI18n } from '../../lib/i18n';
 type AnnotatorFilterMode = 'all' | 'active' | 'pending';
 type TicketStatusFilter = 'all' | 'awaiting' | 'approved' | 'rejected' | 'aborted' | 'working';
 
+const ANNOTATORS_PAGE_SIZE = 15;
+const TICKETS_PAGE_SIZE = 20;
+
 function ticketStatusState(
   status: ManagerTicketDto['status'],
 ): 'idle' | 'working' | 'done' | 'failed' {
@@ -52,8 +55,11 @@ export function ManagerDashboardPage() {
   const [selectedMatchId, setSelectedMatchId] = useState('');
   const [annotatorSearch, setAnnotatorSearch] = useState('');
   const [annotatorFilter, setAnnotatorFilter] = useState<AnnotatorFilterMode>('all');
-  const [focusedAnnotatorId, setFocusedAnnotatorId] = useState<string | null>(null);
+  const [annotatorPage, setAnnotatorPage] = useState(1);
+  const [expandedAnnotatorId, setExpandedAnnotatorId] = useState<string | null>(null);
   const [ticketStatusFilter, setTicketStatusFilter] = useState<TicketStatusFilter>('all');
+  const [ticketSearch, setTicketSearch] = useState('');
+  const [ticketPage, setTicketPage] = useState(1);
 
   const overviewQuery = useQuery({
     queryKey: ['manager', 'overview', selectedManagerId, selectedMatchId],
@@ -73,6 +79,16 @@ export function ManagerDashboardPage() {
     return t('common.secondsShort', { sec: Math.round(ms / 1000) });
   }
 
+  const ticketsByAnnotatorId = useMemo(() => {
+    const map = new Map<string, ManagerTicketDto[]>();
+    for (const tk of data?.tickets ?? []) {
+      const arr = map.get(tk.annotator.id) ?? [];
+      arr.push(tk);
+      map.set(tk.annotator.id, arr);
+    }
+    return map;
+  }, [data?.tickets]);
+
   const filteredAnnotators = useMemo(() => {
     const list = data?.annotators ?? [];
     const q = annotatorSearch.trim().toLowerCase();
@@ -90,19 +106,32 @@ export function ManagerDashboardPage() {
     });
   }, [data?.annotators, annotatorSearch, annotatorFilter]);
 
-  const focusedAnnotator = useMemo(
-    () => (data?.annotators ?? []).find((a) => a.id === focusedAnnotatorId) ?? null,
-    [data?.annotators, focusedAnnotatorId],
+  const annotatorTotalPages = Math.max(
+    1,
+    Math.ceil(filteredAnnotators.length / ANNOTATORS_PAGE_SIZE),
   );
+  const safeAnnotatorPage = Math.min(annotatorPage, annotatorTotalPages);
+  const pagedAnnotators = useMemo(() => {
+    const start = (safeAnnotatorPage - 1) * ANNOTATORS_PAGE_SIZE;
+    return filteredAnnotators.slice(start, start + ANNOTATORS_PAGE_SIZE);
+  }, [filteredAnnotators, safeAnnotatorPage]);
 
-  const ticketsByFocusedAnnotator = useMemo(() => {
+  const ticketsMatchingSearch = useMemo(() => {
     const list = data?.tickets ?? [];
-    if (!focusedAnnotatorId) return list;
-    return list.filter((tk) => tk.annotator.id === focusedAnnotatorId);
-  }, [data?.tickets, focusedAnnotatorId]);
+    const q = ticketSearch.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter(
+      (tk) =>
+        tk.annotator.name.toLowerCase().includes(q) ||
+        tk.annotator.email.toLowerCase().includes(q) ||
+        tk.matchName.toLowerCase().includes(q) ||
+        `#${tk.sequenceNumber}`.includes(q) ||
+        String(tk.sequenceNumber).includes(q),
+    );
+  }, [data?.tickets, ticketSearch]);
 
   const ticketFilterCounts = useMemo(() => {
-    const list = ticketsByFocusedAnnotator;
+    const list = ticketsMatchingSearch;
     return {
       all: list.length,
       awaiting: list.filter((tk) => tk.status === 'submitted' || tk.status === 'in_review').length,
@@ -111,10 +140,10 @@ export function ManagerDashboardPage() {
       aborted: list.filter((tk) => tk.status === 'aborted').length,
       working: list.filter((tk) => tk.status === 'assigned' || tk.status === 'in_progress').length,
     };
-  }, [ticketsByFocusedAnnotator]);
+  }, [ticketsMatchingSearch]);
 
   const filteredTickets = useMemo(() => {
-    return ticketsByFocusedAnnotator.filter((tk) => {
+    return ticketsMatchingSearch.filter((tk) => {
       switch (ticketStatusFilter) {
         case 'awaiting':
           return tk.status === 'submitted' || tk.status === 'in_review';
@@ -130,7 +159,14 @@ export function ManagerDashboardPage() {
           return true;
       }
     });
-  }, [ticketsByFocusedAnnotator, ticketStatusFilter]);
+  }, [ticketsMatchingSearch, ticketStatusFilter]);
+
+  const ticketTotalPages = Math.max(1, Math.ceil(filteredTickets.length / TICKETS_PAGE_SIZE));
+  const safeTicketPage = Math.min(ticketPage, ticketTotalPages);
+  const pagedTickets = useMemo(() => {
+    const start = (safeTicketPage - 1) * TICKETS_PAGE_SIZE;
+    return filteredTickets.slice(start, start + TICKETS_PAGE_SIZE);
+  }, [filteredTickets, safeTicketPage]);
 
   return (
     <div className="space-y-8">
@@ -154,7 +190,9 @@ export function ManagerDashboardPage() {
               onChange={(e) => {
                 setSelectedManagerId(e.target.value);
                 setSelectedMatchId('');
-                setFocusedAnnotatorId(null);
+                setExpandedAnnotatorId(null);
+                setAnnotatorPage(1);
+                setTicketPage(1);
               }}
             >
               <option value="">{t('manager.allManagers')}</option>
@@ -170,7 +208,11 @@ export function ManagerDashboardPage() {
             label={t('common.match')}
             value={selectedMatchId}
             autoWidth
-            onChange={(e) => setSelectedMatchId(e.target.value)}
+            onChange={(e) => {
+              setSelectedMatchId(e.target.value);
+              setAnnotatorPage(1);
+              setTicketPage(1);
+            }}
           >
             <option value="">{t('common.allMatches')}</option>
             {(data?.matches ?? []).map((m) => (
@@ -204,13 +246,15 @@ export function ManagerDashboardPage() {
       )}
 
       {overviewQuery.isLoading ? (
-        <p className="text-muted">{t('manager.loading')}</p>
-      ) : !data || data.summary.managedAnnotators === 0 ? (
-        <EmptyState title={t('manager.emptyTitle')} hint={t('manager.emptyHint')} />
+        <p className="text-[12px] text-muted">{t('manager.loading')}</p>
+      ) : !data || data.annotators.length === 0 ? (
+        <Card>
+          <EmptyState title={t('manager.emptyTitle')}>{t('manager.emptyHint')}</EmptyState>
+        </Card>
       ) : (
-        <div className="space-y-8">
-          {/* Top KPI Strip */}
-          <StatGroup variant="ruled">
+        <>
+          {/* Summary KPIs */}
+          <StatGroup>
             <Stat
               label={t('manager.statAnnotators')}
               value={data.summary.managedAnnotators}
@@ -265,7 +309,7 @@ export function ManagerDashboardPage() {
             />
           </StatGroup>
 
-          {/* Per-Annotator Stats Table */}
+          {/* Per-Annotator Stats Table with Inline Expandable Tickets */}
           <Card>
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
@@ -289,7 +333,10 @@ export function ManagerDashboardPage() {
                     <button
                       key={mode}
                       type="button"
-                      onClick={() => setAnnotatorFilter(mode)}
+                      onClick={() => {
+                        setAnnotatorFilter(mode);
+                        setAnnotatorPage(1);
+                      }}
                       className={[
                         'rounded-pill px-3 py-1 text-[11px] font-semibold transition-colors duration-control',
                         annotatorFilter === mode
@@ -307,7 +354,10 @@ export function ManagerDashboardPage() {
                     aria-label={t('manager.searchPlaceholder')}
                     placeholder={t('manager.searchPlaceholder')}
                     value={annotatorSearch}
-                    onChange={(e) => setAnnotatorSearch(e.target.value)}
+                    onChange={(e) => {
+                      setAnnotatorSearch(e.target.value);
+                      setAnnotatorPage(1);
+                    }}
                   />
                 </div>
               </div>
@@ -317,137 +367,260 @@ export function ManagerDashboardPage() {
               {filteredAnnotators.length === 0 ? (
                 <p className="py-4 text-[12px] text-muted">{t('manager.noAnnotatorsMatch')}</p>
               ) : (
-                <Table interactive>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{t('manager.colAnnotator')}</TableHead>
-                      <TableHead numeric>{t('manager.colQuestions')}</TableHead>
-                      <TableHead numeric>{t('manager.colInProgress')}</TableHead>
-                      <TableHead numeric>{t('manager.colSubmitted')}</TableHead>
-                      <TableHead numeric>{t('manager.colApproved')}</TableHead>
-                      <TableHead numeric>{t('manager.colRejected')}</TableHead>
-                      <TableHead numeric>{t('manager.colAborted')}</TableHead>
-                      <TableHead numeric>{t('manager.colMedianTime')}</TableHead>
-                      <TableHead numeric>{t('manager.colLrSplit')}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {filteredAnnotators.map((ann) => {
-                      const selected = focusedAnnotatorId === ann.id;
-                      const awaitingCount = ann.tickets.submitted + ann.tickets.in_review;
-                      const workingCount = ann.tickets.assigned + ann.tickets.in_progress;
-                      return (
-                        <TableRow
-                          key={ann.id}
-                          onClick={() =>
-                            setFocusedAnnotatorId((curr) => (curr === ann.id ? null : ann.id))
-                          }
-                          className={
-                            selected
-                              ? 'cursor-pointer bg-ink/[0.04] outline outline-1 outline-ink'
-                              : 'cursor-pointer'
-                          }
-                        >
-                          <TableCell>
-                            <div className="space-y-0.5">
-                              <div className="flex items-center gap-1.5">
-                                <span className="font-semibold text-ink">{ann.name}</span>
-                                {selected && <Badge variant="solid">✓</Badge>}
-                              </div>
-                              <p className="font-mono text-[10px] text-muted">{ann.email}</p>
-                              {ann.background && (
-                                <p className="max-w-[240px] truncate text-[10.5px] text-muted">
-                                  {ann.background}
-                                </p>
-                              )}
-                            </div>
-                          </TableCell>
-                          <TableCell numeric>
-                            <div className="space-y-0.5">
-                              <p className="font-mono text-[13px] font-bold text-ink">
-                                {ann.questionsConsumed}
-                              </p>
-                              <p className="text-[10px] text-muted">
-                                {t('manager.questionsRowMeta', {
-                                  approved: ann.questionsApproved,
-                                  assigned: ann.questionsAssigned,
-                                })}
-                              </p>
-                              {ann.questionsAborted > 0 && (
-                                <p className="text-[10px] text-muted">
-                                  {t('manager.questionsAbortedMeta', {
-                                    count: ann.questionsAborted,
-                                  })}
-                                </p>
-                              )}
-                            </div>
-                          </TableCell>
-                          <TableCell numeric quiet>
-                            {workingCount}
-                          </TableCell>
-                          <TableCell numeric>
-                            {awaitingCount > 0 ? (
-                              <Badge variant="solid">{awaitingCount}</Badge>
-                            ) : (
-                              <span className="text-muted">0</span>
-                            )}
-                          </TableCell>
-                          <TableCell numeric>
-                            <span className="font-mono font-semibold text-ink">
-                              {ann.tickets.approved}
-                            </span>
-                          </TableCell>
-                          <TableCell numeric>
-                            <span
+                <>
+                  <Table interactive>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>{t('manager.colAnnotator')}</TableHead>
+                        <TableHead numeric>{t('manager.colQuestions')}</TableHead>
+                        <TableHead numeric>{t('manager.colInProgress')}</TableHead>
+                        <TableHead numeric>{t('manager.colSubmitted')}</TableHead>
+                        <TableHead numeric>{t('manager.colApproved')}</TableHead>
+                        <TableHead numeric>{t('manager.colRejected')}</TableHead>
+                        <TableHead numeric>{t('manager.colAborted')}</TableHead>
+                        <TableHead numeric>{t('manager.colMedianTime')}</TableHead>
+                        <TableHead numeric>{t('manager.colLrSplit')}</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {pagedAnnotators.map((ann) => {
+                        const expanded = expandedAnnotatorId === ann.id;
+                        const awaitingCount = ann.tickets.submitted + ann.tickets.in_review;
+                        const workingCount = ann.tickets.assigned + ann.tickets.in_progress;
+                        const annotatorTickets = ticketsByAnnotatorId.get(ann.id) ?? [];
+                        return (
+                          <Fragment key={ann.id}>
+                            <TableRow
+                              aria-expanded={expanded}
+                              onClick={() =>
+                                setExpandedAnnotatorId((curr) => (curr === ann.id ? null : ann.id))
+                              }
                               className={
-                                ann.tickets.rejected > 0
-                                  ? 'font-mono font-bold text-ink'
-                                  : 'font-mono text-muted'
+                                expanded
+                                  ? 'cursor-pointer bg-ink/[0.04]'
+                                  : 'cursor-pointer'
                               }
                             >
-                              {ann.tickets.rejected}
-                            </span>
-                          </TableCell>
-                          <TableCell numeric quiet>
-                            {ann.tickets.aborted}
-                          </TableCell>
-                          <TableCell numeric>{formatSeconds(ann.medianTimeMs)}</TableCell>
-                          <TableCell numeric>
-                            <span className="font-mono text-[11px] text-muted">
-                              {ann.leftRightRatio.left} / {ann.leftRightRatio.right}
-                            </span>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                  </TableBody>
-                </Table>
+                              <TableCell>
+                                <div className="flex items-start gap-2">
+                                  <span
+                                    className="mt-0.5 shrink-0 text-muted"
+                                    aria-hidden="true"
+                                  >
+                                    {expanded ? (
+                                      <ChevronDown className="h-3.5 w-3.5 text-ink" />
+                                    ) : (
+                                      <ChevronRight className="h-3.5 w-3.5" />
+                                    )}
+                                  </span>
+                                  <div className="space-y-0.5">
+                                    <span className="font-semibold text-ink">{ann.name}</span>
+                                    <p className="font-mono text-[10px] text-muted">{ann.email}</p>
+                                    {ann.background && (
+                                      <p className="max-w-[240px] truncate text-[10.5px] text-muted">
+                                        {ann.background}
+                                      </p>
+                                    )}
+                                  </div>
+                                </div>
+                              </TableCell>
+                              <TableCell numeric>
+                                <div className="space-y-0.5">
+                                  <p className="font-mono text-[13px] font-bold text-ink">
+                                    {ann.questionsConsumed}
+                                  </p>
+                                  <p className="text-[10px] text-muted">
+                                    {t('manager.questionsRowMeta', {
+                                      approved: ann.questionsApproved,
+                                      assigned: ann.questionsAssigned,
+                                    })}
+                                  </p>
+                                  {ann.questionsAborted > 0 && (
+                                    <p className="text-[10px] text-muted">
+                                      {t('manager.questionsAbortedMeta', {
+                                        count: ann.questionsAborted,
+                                      })}
+                                    </p>
+                                  )}
+                                </div>
+                              </TableCell>
+                              <TableCell numeric quiet>
+                                {workingCount}
+                              </TableCell>
+                              <TableCell numeric>
+                                {awaitingCount > 0 ? (
+                                  <Badge variant="solid">{awaitingCount}</Badge>
+                                ) : (
+                                  <span className="text-muted">0</span>
+                                )}
+                              </TableCell>
+                              <TableCell numeric>
+                                <span className="font-mono font-semibold text-ink">
+                                  {ann.tickets.approved}
+                                </span>
+                              </TableCell>
+                              <TableCell numeric>
+                                <span
+                                  className={
+                                    ann.tickets.rejected > 0
+                                      ? 'font-mono font-bold text-ink'
+                                      : 'font-mono text-muted'
+                                  }
+                                >
+                                  {ann.tickets.rejected}
+                                </span>
+                              </TableCell>
+                              <TableCell numeric quiet>
+                                {ann.tickets.aborted}
+                              </TableCell>
+                              <TableCell numeric>{formatSeconds(ann.medianTimeMs)}</TableCell>
+                              <TableCell numeric>
+                                <span className="font-mono text-[11px] text-muted">
+                                  {ann.leftRightRatio.left} / {ann.leftRightRatio.right}
+                                </span>
+                              </TableCell>
+                            </TableRow>
+
+                            {expanded && (
+                              <tr className="border-b border-grid bg-ink/[0.02] hover:!bg-ink/[0.02]">
+                                <td colSpan={9} className="px-6 py-4">
+                                  <div className="space-y-3">
+                                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                      <p className="text-[9.5px] font-bold uppercase tracking-[0.1em] text-muted">
+                                        {t('manager.annotatorTicketsInlineTitle', {
+                                          count: annotatorTickets.length,
+                                        })}
+                                      </p>
+                                      {ann.background && (
+                                        <p className="max-w-2xl text-[11px] text-muted">
+                                          {ann.background}
+                                        </p>
+                                      )}
+                                    </div>
+
+                                    {annotatorTickets.length === 0 ? (
+                                      <p className="text-[11.5px] text-muted">
+                                        {t('manager.noTicketsForAnnotator')}
+                                      </p>
+                                    ) : (
+                                      <div className="divide-y divide-grid rounded-[12px] border border-grid bg-paper">
+                                        {annotatorTickets.map((tk) => (
+                                          <div
+                                            key={tk.id}
+                                            className="flex flex-wrap items-center justify-between gap-4 px-4 py-2.5"
+                                          >
+                                            <div className="flex flex-wrap items-center gap-4">
+                                              <span className="font-mono text-[12px] font-bold text-ink">
+                                                #{tk.sequenceNumber} (r{tk.revision})
+                                              </span>
+                                              <span className="text-[12px] text-ink">
+                                                {tk.matchName}
+                                              </span>
+                                              <span className="font-mono text-[11px] text-muted">
+                                                {tk.answeredItems} / {tk.totalItems}
+                                              </span>
+                                              <span className="font-mono text-[11px] text-muted">
+                                                {formatSeconds(tk.medianTimeMs)}
+                                              </span>
+                                              <span className="font-mono text-[11px] text-muted">
+                                                {tk.leftRightRatio.left} / {tk.leftRightRatio.right}{' '}
+                                                / {tk.leftRightRatio.other}
+                                              </span>
+                                            </div>
+
+                                            <div className="flex items-center gap-4">
+                                              <Status state={ticketStatusState(tk.status)}>
+                                                {tTicketStatus(tk.status)}
+                                              </Status>
+                                              <Button
+                                                variant={tk.canSubmitReview ? 'solid' : 'outline'}
+                                                onClick={(e) => {
+                                                  e.stopPropagation();
+                                                  navigate(`/review/${tk.id}`, {
+                                                    state: { from: '/manager' },
+                                                  });
+                                                }}
+                                              >
+                                                {tk.canSubmitReview
+                                                  ? t('manager.quickReviewBtn')
+                                                  : t('manager.inspectBtn')}
+                                              </Button>
+                                            </div>
+                                          </div>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </Fragment>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+
+                  {annotatorTotalPages > 1 && (
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-grid pt-4">
+                      <p className="font-mono text-[11px] text-muted">
+                        {t('manager.paginationRange', {
+                          start: (safeAnnotatorPage - 1) * ANNOTATORS_PAGE_SIZE + 1,
+                          end: Math.min(
+                            safeAnnotatorPage * ANNOTATORS_PAGE_SIZE,
+                            filteredAnnotators.length,
+                          ),
+                          total: filteredAnnotators.length,
+                        })}
+                      </p>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          variant="outline"
+                          disabled={safeAnnotatorPage <= 1}
+                          onClick={() => setAnnotatorPage((p) => Math.max(1, p - 1))}
+                        >
+                          {t('manager.prevPage')}
+                        </Button>
+                        <span className="px-2 font-mono text-[11px] text-muted">
+                          {t('manager.paginationPage', {
+                            page: safeAnnotatorPage,
+                            totalPages: annotatorTotalPages,
+                          })}
+                        </span>
+                        <Button
+                          variant="outline"
+                          disabled={safeAnnotatorPage >= annotatorTotalPages}
+                          onClick={() =>
+                            setAnnotatorPage((p) => Math.min(annotatorTotalPages, p + 1))
+                          }
+                        >
+                          {t('manager.nextPage')}
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
             </CardBody>
           </Card>
 
           <Rule />
 
-          {/* Tickets List for Quick Review */}
+          {/* Annotator Tickets List for Quick Review */}
           <Card>
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <CardTitle>{t('manager.ticketsTitle')}</CardTitle>
-                  {focusedAnnotator && (
-                    <Badge variant="solid">
-                      {t('manager.ticketsFilteredBy', { name: focusedAnnotator.name })}
-                    </Badge>
-                  )}
-                </div>
-              </div>
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <CardTitle>{t('manager.ticketsTitle')}</CardTitle>
 
-              {focusedAnnotator && (
-                <Button variant="quiet" onClick={() => setFocusedAnnotatorId(null)}>
-                  <X className="h-3.5 w-3.5" />
-                  {t('manager.clearAnnotatorFilter')}
-                </Button>
-              )}
+              <div className="w-64">
+                <Input
+                  aria-label={t('manager.ticketSearchPlaceholder')}
+                  placeholder={t('manager.ticketSearchPlaceholder')}
+                  value={ticketSearch}
+                  onChange={(e) => {
+                    setTicketSearch(e.target.value);
+                    setTicketPage(1);
+                  }}
+                />
+              </div>
             </div>
 
             <div className="mt-4 flex flex-wrap items-center gap-1.5">
@@ -479,7 +652,10 @@ export function ManagerDashboardPage() {
                 <button
                   key={statusKey}
                   type="button"
-                  onClick={() => setTicketStatusFilter(statusKey)}
+                  onClick={() => {
+                    setTicketStatusFilter(statusKey);
+                    setTicketPage(1);
+                  }}
                   className={[
                     'rounded-pill border px-3 py-1 text-[11px] font-semibold transition-colors duration-control',
                     ticketStatusFilter === statusKey
@@ -496,75 +672,111 @@ export function ManagerDashboardPage() {
               {filteredTickets.length === 0 ? (
                 <p className="py-4 text-[12px] text-muted">{t('manager.noTicketsMatch')}</p>
               ) : (
-                <Table interactive>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{t('manager.colTicket')}</TableHead>
-                      <TableHead>{t('manager.colMatch')}</TableHead>
-                      <TableHead>{t('manager.colAnnotator')}</TableHead>
-                      <TableHead numeric>{t('manager.colProgress')}</TableHead>
-                      <TableHead numeric>{t('manager.colMedianTime')}</TableHead>
-                      <TableHead className="pl-5">{t('manager.colLrSplit')}</TableHead>
-                      <TableHead>{t('manager.colReviewer')}</TableHead>
-                      <TableHead>{t('manager.colStatus')}</TableHead>
-                      <TableHead />
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {filteredTickets.map((tk) => (
-                      <TableRow key={tk.id}>
-                        <TableCell>
-                          <span className="font-mono font-bold text-ink">
-                            #{tk.sequenceNumber} (r{tk.revision})
-                          </span>
-                        </TableCell>
-                        <TableCell>{tk.matchName}</TableCell>
-                        <TableCell>
-                          <div className="space-y-0.5">
-                            <p className="font-medium text-ink">{tk.annotator.name}</p>
-                            <p className="font-mono text-[10px] text-muted">
-                              {tk.annotator.email}
-                            </p>
-                          </div>
-                        </TableCell>
-                        <TableCell numeric>
-                          <span className="font-mono">
-                            {tk.answeredItems} / {tk.totalItems}
-                          </span>
-                        </TableCell>
-                        <TableCell numeric>{formatSeconds(tk.medianTimeMs)}</TableCell>
-                        <TableCell className="pl-5">
-                          <span className="font-mono text-[11px] text-muted">
-                            {tk.leftRightRatio.left} / {tk.leftRightRatio.right} /{' '}
-                            {tk.leftRightRatio.other}
-                          </span>
-                        </TableCell>
-                        <TableCell quiet>{tk.reviewer?.name ?? '—'}</TableCell>
-                        <TableCell>
-                          <Status state={ticketStatusState(tk.status)}>
-                            {tTicketStatus(tk.status)}
-                          </Status>
-                        </TableCell>
-                        <TableCell numeric>
-                          <Button
-                            variant={tk.canSubmitReview ? 'solid' : 'outline'}
-                            onClick={() =>
-                              navigate(`/review/${tk.id}`, { state: { from: '/manager' } })
-                            }
-                          >
-                            {tk.canSubmitReview
-                              ? t('manager.quickReviewBtn')
-                              : t('manager.inspectBtn')}
-                          </Button>
-                        </TableCell>
+                <>
+                  <Table interactive>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>{t('manager.colTicket')}</TableHead>
+                        <TableHead>{t('manager.colMatch')}</TableHead>
+                        <TableHead>{t('manager.colAnnotator')}</TableHead>
+                        <TableHead numeric>{t('manager.colProgress')}</TableHead>
+                        <TableHead numeric>{t('manager.colMedianTime')}</TableHead>
+                        <TableHead className="pl-5">{t('manager.colLrSplit')}</TableHead>
+                        <TableHead>{t('manager.colReviewer')}</TableHead>
+                        <TableHead>{t('manager.colStatus')}</TableHead>
+                        <TableHead />
                       </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                    </TableHeader>
+                    <TableBody>
+                      {pagedTickets.map((tk) => (
+                        <TableRow key={tk.id}>
+                          <TableCell>
+                            <span className="font-mono font-bold text-ink">
+                              #{tk.sequenceNumber} (r{tk.revision})
+                            </span>
+                          </TableCell>
+                          <TableCell>{tk.matchName}</TableCell>
+                          <TableCell>
+                            <div className="space-y-0.5">
+                              <p className="font-medium text-ink">{tk.annotator.name}</p>
+                              <p className="font-mono text-[10px] text-muted">
+                                {tk.annotator.email}
+                              </p>
+                            </div>
+                          </TableCell>
+                          <TableCell numeric>
+                            <span className="font-mono">
+                              {tk.answeredItems} / {tk.totalItems}
+                            </span>
+                          </TableCell>
+                          <TableCell numeric>{formatSeconds(tk.medianTimeMs)}</TableCell>
+                          <TableCell className="pl-5">
+                            <span className="font-mono text-[11px] text-muted">
+                              {tk.leftRightRatio.left} / {tk.leftRightRatio.right} /{' '}
+                              {tk.leftRightRatio.other}
+                            </span>
+                          </TableCell>
+                          <TableCell quiet>{tk.reviewer?.name ?? '—'}</TableCell>
+                          <TableCell>
+                            <Status state={ticketStatusState(tk.status)}>
+                              {tTicketStatus(tk.status)}
+                            </Status>
+                          </TableCell>
+                          <TableCell numeric>
+                            <Button
+                              variant={tk.canSubmitReview ? 'solid' : 'outline'}
+                              onClick={() =>
+                                navigate(`/review/${tk.id}`, { state: { from: '/manager' } })
+                              }
+                            >
+                              {tk.canSubmitReview
+                                ? t('manager.quickReviewBtn')
+                                : t('manager.inspectBtn')}
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+
+                  {ticketTotalPages > 1 && (
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-grid pt-4">
+                      <p className="font-mono text-[11px] text-muted">
+                        {t('manager.paginationRange', {
+                          start: (safeTicketPage - 1) * TICKETS_PAGE_SIZE + 1,
+                          end: Math.min(safeTicketPage * TICKETS_PAGE_SIZE, filteredTickets.length),
+                          total: filteredTickets.length,
+                        })}
+                      </p>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          variant="outline"
+                          disabled={safeTicketPage <= 1}
+                          onClick={() => setTicketPage((p) => Math.max(1, p - 1))}
+                        >
+                          {t('manager.prevPage')}
+                        </Button>
+                        <span className="px-2 font-mono text-[11px] text-muted">
+                          {t('manager.paginationPage', {
+                            page: safeTicketPage,
+                            totalPages: ticketTotalPages,
+                          })}
+                        </span>
+                        <Button
+                          variant="outline"
+                          disabled={safeTicketPage >= ticketTotalPages}
+                          onClick={() => setTicketPage((p) => Math.min(ticketTotalPages, p + 1))}
+                        >
+                          {t('manager.nextPage')}
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
             </CardBody>
           </Card>
-        </div>
+        </>
       )}
     </div>
   );

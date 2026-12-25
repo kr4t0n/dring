@@ -184,7 +184,10 @@ export function AdminUsersTab() {
       setNewBackground('');
       setNewRoles(['annotator']);
       setNewManagerIds([]);
-      void queryClient.invalidateQueries({ queryKey: ['admin-users'] });
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['admin-users'] }),
+        queryClient.invalidateQueries({ queryKey: ['manager', 'overview'] }),
+      ]);
     },
     onError: (err) => {
       setFeedback({
@@ -212,11 +215,33 @@ export function AdminUsersTab() {
         method: 'PATCH',
         body: JSON.stringify({ roles, isActive, background, managerIds }),
       }),
-    onSuccess: () => {
+    onSuccess: (res) => {
       setFeedback({ kind: 'note', text: t('adminUsers.updatedUser') });
       setEditingUserId(null);
       setEditingBackground('');
-      void queryClient.invalidateQueries({ queryKey: ['admin-users'] });
+      queryClient.setQueryData<{ users: AdminUserDto[] }>(['admin-users'], (prev) =>
+        prev
+          ? {
+              users: prev.users.map((u) =>
+                u.id === res.user.id
+                  ? {
+                      ...u,
+                      name: res.user.name,
+                      background: res.user.background,
+                      isActive: res.user.isActive,
+                      approvalStatus: res.user.approvalStatus,
+                      managers: res.user.managers,
+                      roles: res.user.roles,
+                    }
+                  : u,
+              ),
+            }
+          : prev,
+      );
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['admin-users'] }),
+        queryClient.invalidateQueries({ queryKey: ['manager', 'overview'] }),
+      ]);
     },
     onError: (err) => {
       setFeedback({
@@ -245,7 +270,10 @@ export function AdminUsersTab() {
           label: inviteLabel,
         }),
       });
-      void queryClient.invalidateQueries({ queryKey: ['admin-users'] });
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['admin-users'] }),
+        queryClient.invalidateQueries({ queryKey: ['manager', 'overview'] }),
+      ]);
     },
     onError: (err) => {
       setFeedback({
@@ -465,6 +493,15 @@ export function AdminUsersTab() {
       u.approvalStatus === 'approved' &&
       u.isActive &&
       (u.roles.includes('manager') || u.roles.includes('admin')),
+  );
+  const assignedManagerIds = new Set(allUsers.flatMap((u) => u.managers.map((m) => m.id)));
+  const removableManagerCandidates = allUsers.filter(
+    (u) =>
+      assignedManagerIds.has(u.id) ||
+      (bulkManagerMode === 'remove' && bulkManagerIds.includes(u.id)) ||
+      (u.approvalStatus === 'approved' &&
+        u.isActive &&
+        (u.roles.includes('manager') || u.roles.includes('admin'))),
   );
   const invites = invitesQuery.data?.invites ?? [];
   const busyApproving = approveUserMutation.isPending || rejectUserMutation.isPending;
@@ -947,7 +984,13 @@ export function AdminUsersTab() {
                       <button
                         key={mode}
                         type="button"
-                        onClick={() => setBulkManagerMode(mode)}
+                        onClick={() => {
+                          setBulkManagerMode(mode);
+                          if (mode !== 'remove') {
+                            const eligibleIds = new Set(managerCandidates.map((m) => m.id));
+                            setBulkManagerIds((prev) => prev.filter((id) => eligibleIds.has(id)));
+                          }
+                        }}
                         className={[
                           'rounded-pill px-3 py-1 text-[11px] font-semibold transition-colors duration-control',
                           bulkManagerMode === mode
@@ -971,7 +1014,9 @@ export function AdminUsersTab() {
                       : undefined
                   }
                   selectedIds={bulkManagerIds}
-                  candidates={managerCandidates}
+                  candidates={
+                    bulkManagerMode === 'remove' ? removableManagerCandidates : managerCandidates
+                  }
                   disabled={bulkAssignManagerMutation.isPending}
                   onChange={setBulkManagerIds}
                 />

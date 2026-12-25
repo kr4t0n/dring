@@ -426,7 +426,14 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
 
     let nextManagers: ManagerRef[] | null = null;
     if (parsed.data.managerIds !== undefined) {
-      const mgrCheck = await validateManagerCandidates(db, parsed.data.managerIds, userId);
+      const existingMgrRows = await db
+        .select({ managerId: userManagers.managerId })
+        .from(userManagers)
+        .where(eq(userManagers.userId, userId));
+      const mgrCheck = await validateManagerCandidates(db, parsed.data.managerIds, {
+        excludeUserId: userId,
+        existingManagerIds: new Set(existingMgrRows.map((r) => r.managerId)),
+      });
       if (!mgrCheck.ok) {
         return reply.code(400).send({ error: mgrCheck.error });
       }
@@ -522,7 +529,14 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
 
     let nextManagers: ManagerRef[] | null = null;
     if (parsed.data.managerIds !== undefined) {
-      const mgrCheck = await validateManagerCandidates(db, parsed.data.managerIds, userId);
+      const existingMgrRows = await db
+        .select({ managerId: userManagers.managerId })
+        .from(userManagers)
+        .where(eq(userManagers.userId, userId));
+      const mgrCheck = await validateManagerCandidates(db, parsed.data.managerIds, {
+        excludeUserId: userId,
+        existingManagerIds: new Set(existingMgrRows.map((r) => r.managerId)),
+      });
       if (!mgrCheck.ok) {
         return reply.code(400).send({ error: mgrCheck.error });
       }

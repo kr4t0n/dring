@@ -1660,5 +1660,66 @@ describe.skipIf(!SHOULD_RUN)('dring end-to-end API integration (Postgres + RustF
       headers: { cookie: mgr1Cookie },
     });
     expect(mgr1StillAllowed.statusCode).toBe(200);
+
+    // 9. Revoking manager role from both co-managers of dualAnn must NOT deadlock individual manager removal/addition
+    const revokeMgr1Res = await ctx.app.inject({
+      method: 'PATCH',
+      url: `/api/admin/users/${mgr1Id}`,
+      headers: { cookie: adminCookie },
+      payload: { roles: ['annotator'] },
+    });
+    expect(revokeMgr1Res.statusCode).toBe(200);
+
+    const revokeMgr3Res = await ctx.app.inject({
+      method: 'PATCH',
+      url: `/api/admin/users/${mgr3Id}`,
+      headers: { cookie: adminCookie },
+      payload: { roles: ['annotator'] },
+    });
+    expect(revokeMgr3Res.statusCode).toBe(200);
+
+    // Remove mgr3 from dualAnn while former manager mgr1 is still retained -> must succeed (200)
+    const detachFormerMgr3 = await ctx.app.inject({
+      method: 'PATCH',
+      url: `/api/admin/users/${dualAnnId}`,
+      headers: { cookie: adminCookie },
+      payload: { managerIds: [mgr1Id] },
+    });
+    expect(detachFormerMgr3.statusCode).toBe(200);
+    expect(
+      (detachFormerMgr3.json().user.managers as Array<{ id: string }>).map((m) => m.id),
+    ).toEqual([mgr1Id]);
+
+    // Re-adding detached former manager mgr3 must still be rejected (400)
+    const readdFormerMgr3 = await ctx.app.inject({
+      method: 'PATCH',
+      url: `/api/admin/users/${dualAnnId}`,
+      headers: { cookie: adminCookie },
+      payload: { managerIds: [mgr1Id, mgr3Id] },
+    });
+    expect(readdFormerMgr3.statusCode).toBe(400);
+
+    // Adding an active valid manager (mgr2) alongside retained former manager mgr1 succeeds, then detaching mgr1 leaves [mgr2]
+    const addValidMgr2 = await ctx.app.inject({
+      method: 'PATCH',
+      url: `/api/admin/users/${dualAnnId}`,
+      headers: { cookie: adminCookie },
+      payload: { managerIds: [mgr1Id, mgr2Id] },
+    });
+    expect(addValidMgr2.statusCode).toBe(200);
+    expect(
+      (addValidMgr2.json().user.managers as Array<{ id: string }>).map((m) => m.id).sort(),
+    ).toEqual([mgr1Id, mgr2Id].sort());
+
+    const detachFormerMgr1 = await ctx.app.inject({
+      method: 'PATCH',
+      url: `/api/admin/users/${dualAnnId}`,
+      headers: { cookie: adminCookie },
+      payload: { managerIds: [mgr2Id] },
+    });
+    expect(detachFormerMgr1.statusCode).toBe(200);
+    expect(
+      (detachFormerMgr1.json().user.managers as Array<{ id: string }>).map((m) => m.id),
+    ).toEqual([mgr2Id]);
   });
 });

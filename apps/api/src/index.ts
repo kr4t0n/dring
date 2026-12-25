@@ -51,6 +51,27 @@ async function main() {
     }
 
     await app.listen({ port: config.API_PORT, host: config.API_HOST });
+
+    let shuttingDown = false;
+    const shutdown = async (signal: string) => {
+      if (shuttingDown) return;
+      shuttingDown = true;
+      app.log.info({ signal }, 'Received shutdown signal; draining active requests');
+      try {
+        await app.close();
+        process.exit(0);
+      } catch (closeErr) {
+        app.log.error(closeErr, 'Error during graceful shutdown');
+        process.exit(1);
+      }
+    };
+
+    process.once('SIGTERM', () => {
+      void shutdown('SIGTERM');
+    });
+    process.once('SIGINT', () => {
+      void shutdown('SIGINT');
+    });
   } catch (err) {
     app.log.error(err);
     process.exit(1);

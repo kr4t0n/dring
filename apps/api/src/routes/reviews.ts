@@ -1,5 +1,5 @@
 import { SubmitReviewRequestSchema } from '@dring/shared';
-import { and, desc, eq, inArray, ne } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne, or } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { DbClient } from '../db/index.js';
 import {
@@ -10,9 +10,32 @@ import {
   tickets,
   users,
 } from '../db/schema.js';
-import { requireAnyRole } from '../plugins/auth.js';
+import { requireAnyRole, type AuthUser } from '../plugins/auth.js';
 import type { S3Service } from '../services/s3.js';
 import { buildBlindTicketWorkspace } from './tickets.js';
+
+export type ReviewAccessResult =
+  | { allowed: true }
+  | { allowed: false; reason: 'self_review' | 'assigned_to_other' };
+
+export function evaluateReviewerTicketAccess(
+  caller: { id: string; roles: readonly AuthUser['roles'][number][]; isServiceToken?: boolean },
+  ticket: { annotatorId: string | null; reviewerId: string | null },
+  mode: 'inspect' | 'submit',
+): ReviewAccessResult {
+  const isAdmin = caller.roles.includes('admin');
+  const isSelfAnnotation = !caller.isServiceToken && ticket.annotatorId === caller.id;
+
+  if (isSelfAnnotation && (mode === 'submit' || !isAdmin)) {
+    return { allowed: false, reason: 'self_review' };
+  }
+
+  if (!isAdmin && ticket.reviewerId !== null && ticket.reviewerId !== caller.id) {
+    return { allowed: false, reason: 'assigned_to_other' };
+  }
+
+  return { allowed: true };
+}
 
 function median(values: number[]): number {
   if (values.length === 0) return 0;
@@ -50,10 +73,16 @@ export function registerReviewRoutes(
       .where(
         caller.isServiceToken
           ? inArray(tickets.status, ['submitted', 'in_review', 'approved', 'rejected'])
-          : and(
-              inArray(tickets.status, ['submitted', 'in_review', 'approved', 'rejected']),
-              ne(tickets.annotatorId, caller.id),
-            ),
+          : caller.roles.includes('admin')
+            ? and(
+                inArray(tickets.status, ['submitted', 'in_review', 'approved', 'rejected']),
+                or(isNull(tickets.annotatorId), ne(tickets.annotatorId, caller.id)),
+              )
+            : and(
+                inArray(tickets.status, ['submitted', 'in_review', 'approved', 'rejected']),
+                or(isNull(tickets.annotatorId), ne(tickets.annotatorId, caller.id)),
+                or(isNull(tickets.reviewerId), eq(tickets.reviewerId, caller.id)),
+              ),
       )
       .orderBy(desc(tickets.submittedAt));
 
@@ -128,8 +157,14 @@ export function registerReviewRoutes(
     if (!workspace) {
       return reply.code(404).send({ error: 'Ticket not found' });
     }
-    if (workspace.ticket.annotatorId === caller.id && !caller.roles.includes('admin')) {
-      return reply.code(403).send({ error: 'Conflict of interest: you cannot review your own ticket' });
+    const inspectAccess = evaluateReviewerTicketAccess(caller, workspace.ticket, 'inspect');
+    if (!inspectAccess.allowed) {
+      return reply.code(403).send({
+        error:
+          inspectAccess.reason === 'self_review'
+            ? 'Conflict of interest: you cannot review your own ticket'
+            : 'This ticket is assigned to another reviewer.',
+      });
     }
 
     const [annotator] = workspace.ticket.annotatorId
@@ -203,9 +238,13 @@ export function registerReviewRoutes(
     if (!ticket) {
       return reply.code(404).send({ error: 'Ticket not found' });
     }
-    if (ticket.annotatorId === caller.id) {
+    const submitAccess = evaluateReviewerTicketAccess(caller, ticket, 'submit');
+    if (!submitAccess.allowed) {
       return reply.code(403).send({
-        error: 'Conflict of interest: a reviewer cannot approve or reject their own annotations.',
+        error:
+          submitAccess.reason === 'self_review'
+            ? 'Conflict of interest: a reviewer cannot approve or reject their own annotations.'
+            : 'This ticket is assigned to another reviewer.',
       });
     }
     if (!['submitted', 'in_review'].includes(ticket.status)) {

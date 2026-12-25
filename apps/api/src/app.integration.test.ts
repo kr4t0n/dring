@@ -28,6 +28,7 @@ describe.skipIf(!SHOULD_RUN)('dring end-to-end API integration (Postgres + RustF
   let annotator1Cookie = '';
   let annotator2Cookie = '';
   let reviewerCookie = '';
+  let otherReviewerCookie = '';
   let viewerCookie = '';
 
   const ids = {
@@ -35,6 +36,7 @@ describe.skipIf(!SHOULD_RUN)('dring end-to-end API integration (Postgres + RustF
     annotator1: '',
     annotator2: '',
     reviewer: '',
+    otherReviewer: '',
     viewer: '',
   };
 
@@ -85,12 +87,14 @@ describe.skipIf(!SHOULD_RUN)('dring end-to-end API integration (Postgres + RustF
     ids.annotator1 = await seedUser(`ann1-${uniqueSuffix}@dring.test`, 'Annotator One', ['annotator']);
     ids.annotator2 = await seedUser(`ann2-${uniqueSuffix}@dring.test`, 'Annotator Two', ['annotator']);
     ids.reviewer = await seedUser(`rev-${uniqueSuffix}@dring.test`, 'Reviewer One', ['reviewer']);
+    ids.otherReviewer = await seedUser(`rev2-${uniqueSuffix}@dring.test`, 'Reviewer Two', ['reviewer']);
     ids.viewer = await seedUser(`view-${uniqueSuffix}@dring.test`, 'Viewer One', ['viewer']);
 
     adminCookie = await loginAs(`admin-${uniqueSuffix}@dring.test`);
     annotator1Cookie = await loginAs(`ann1-${uniqueSuffix}@dring.test`);
     annotator2Cookie = await loginAs(`ann2-${uniqueSuffix}@dring.test`);
     reviewerCookie = await loginAs(`rev-${uniqueSuffix}@dring.test`);
+    otherReviewerCookie = await loginAs(`rev2-${uniqueSuffix}@dring.test`);
     viewerCookie = await loginAs(`view-${uniqueSuffix}@dring.test`);
   });
 
@@ -396,7 +400,51 @@ describe.skipIf(!SHOULD_RUN)('dring end-to-end API integration (Postgres + RustF
     });
     expect(submit1Res.statusCode).toBe(200);
 
-    // 5. Reviewer inspects Ticket 1 blindly, REJECTS with item feedback, annotator revises & resubmits, reviewer APPROVES
+    // 5. Reviewer scoping: another reviewer cannot see, inspect, or review a ticket assigned to ids.reviewer,
+    //    while admin and the assigned reviewer can.
+    const otherRevQueue = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/tickets/review',
+      headers: { cookie: otherReviewerCookie },
+    });
+    expect(otherRevQueue.statusCode).toBe(200);
+    expect(
+      (otherRevQueue.json().tickets as Array<{ id: string }>).some((t) => t.id === ticket1Id),
+    ).toBe(false);
+
+    const otherRevInspect = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/reviews/tickets/${ticket1Id}`,
+      headers: { cookie: otherReviewerCookie },
+    });
+    expect(otherRevInspect.statusCode).toBe(403);
+
+    const otherRevWorkspace = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/tickets/${ticket1Id}/workspace`,
+      headers: { cookie: otherReviewerCookie },
+    });
+    expect(otherRevWorkspace.statusCode).toBe(403);
+
+    const otherRevSubmit = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/reviews/tickets/${ticket1Id}`,
+      headers: { cookie: otherReviewerCookie },
+      payload: { decision: 'approved', summaryComment: 'Should be forbidden' },
+    });
+    expect(otherRevSubmit.statusCode).toBe(403);
+
+    const adminRevQueue = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/tickets/review',
+      headers: { cookie: adminCookie },
+    });
+    expect(adminRevQueue.statusCode).toBe(200);
+    expect(
+      (adminRevQueue.json().tickets as Array<{ id: string }>).some((t) => t.id === ticket1Id),
+    ).toBe(true);
+
+    // 5b. Assigned reviewer inspects Ticket 1 blindly, REJECTS with item feedback, annotator revises & resubmits, reviewer APPROVES
     const revInspect1 = await ctx.app.inject({
       method: 'GET',
       url: `/api/reviews/tickets/${ticket1Id}`,

@@ -352,7 +352,9 @@ export function registerTicketRoutes(
     const isAdmin = caller.roles.includes('admin');
     const isAssignedAnnotator = workspace.ticket.annotatorId === caller.id;
     const isEligibleReviewer =
-      caller.roles.includes('reviewer') && workspace.ticket.annotatorId !== caller.id;
+      caller.roles.includes('reviewer') &&
+      workspace.ticket.annotatorId !== caller.id &&
+      (workspace.ticket.reviewerId === null || workspace.ticket.reviewerId === caller.id);
 
     if (!isAdmin && !isAssignedAnnotator && !isEligibleReviewer) {
       return reply.code(403).send({ error: 'You do not have access to this ticket workspace' });

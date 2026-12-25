@@ -331,7 +331,9 @@ export function AnnotateWorkspacePage() {
                   ? 'done'
                   : workspace.ticket.status === 'rejected'
                     ? 'failed'
-                    : 'working'
+                    : workspace.ticket.status === 'aborted'
+                      ? 'idle'
+                      : 'working'
               }
             >
               {tTicketStatus(workspace.ticket.status)}
@@ -401,6 +403,12 @@ export function AnnotateWorkspacePage() {
           title={t('workspace.returnedTitle', { rev: workspace.latestReview.revision })}
         >
           {workspace.latestReview.summaryComment}
+        </Alert>
+      )}
+
+      {workspace.ticket.status === 'aborted' && (
+        <Alert severity="note" title={t('workspace.abortedTitle')}>
+          {workspace.latestReview?.summaryComment || t('workspace.abortedBody')}
         </Alert>
       )}
 

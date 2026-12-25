@@ -53,7 +53,7 @@ export function AnnotateQueuePage() {
     (tk) => tk.isMine && ['assigned', 'in_progress'].includes(tk.status),
   );
   const submittedOrDone = tickets.filter(
-    (tk) => tk.isMine && ['submitted', 'in_review', 'approved'].includes(tk.status),
+    (tk) => tk.isMine && ['submitted', 'in_review', 'approved', 'aborted'].includes(tk.status),
   );
   const openPool = tickets.filter((tk) => !tk.isMine && tk.status === 'open');
 

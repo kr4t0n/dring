@@ -25,8 +25,9 @@ This file is the single source of truth for understanding `dring` (Design Arena)
    - Every annotation stores **both** `raw_*` (Left/Right as seen on screen) and `canonical_*` (A/B mapped via `display_order`).
    - Position-bias analytics query `raw_*`; model benchmarks and inter-annotator agreement query `canonical_*`.
 4. **Strict Review Separation (No Override)**:
-   - Reviewers can only `approved` or `rejected` a ticket revision with structured item-level feedback.
+   - Reviewers can `approved`, `rejected` (with structured item-level feedback), or `aborted` a submitted ticket revision.
    - Rejected tickets return to the original annotator and increment `ticket.revision` upon resubmission, preserving full annotation audit history.
+   - Aborted tickets are permanently closed (`status = 'aborted'`, never returned to the annotator, cannot be edited/resubmitted/reassigned) and contribute nothing to benchmark rankings or admin analytics/review-approval statistics (even when `includeUnapproved=true`).
    - Only the latest `approved` revision of each ticket feeds into the official Viewer benchmark leaderboard.
 5. **Server-Enforced Blindness**:
    - Annotator and Reviewer endpoints serialize strictly blinded DTOs (`leftArtifact`, `rightArtifact`) that omit `modelId`, `modelName`, `trial`, and canonical `artifact_a/b` identity. Never return raw artifact DB rows to annotation/review routes.

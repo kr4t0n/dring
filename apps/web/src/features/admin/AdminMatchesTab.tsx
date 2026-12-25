@@ -607,7 +607,7 @@ export function AdminMatchesTab() {
                                 })}
                                 className="nx-select nx-select--auto max-w-[260px] text-[11px]"
                                 value={tk.annotatorId ?? ''}
-                                disabled={assignTicketMutation.isPending}
+                                disabled={assignTicketMutation.isPending || tk.status === 'aborted'}
                                 onChange={(e) =>
                                   assignTicketMutation.mutate({
                                     ticketId: tk.id,
@@ -636,7 +636,7 @@ export function AdminMatchesTab() {
                               })}
                               className="nx-select nx-select--auto max-w-[240px] text-[11px]"
                               value={tk.reviewerId ?? ''}
-                              disabled={assignTicketMutation.isPending}
+                              disabled={assignTicketMutation.isPending || tk.status === 'aborted'}
                               onChange={(e) =>
                                 assignTicketMutation.mutate({
                                   ticketId: tk.id,

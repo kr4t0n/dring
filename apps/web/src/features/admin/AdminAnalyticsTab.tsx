@@ -432,9 +432,17 @@ export function AdminAnalyticsTab() {
                       count: data.overview.totalTickets,
                     })}
                   </p>
-                  <div className="grid grid-cols-3 gap-2 text-[11px] sm:grid-cols-6">
+                  <div className="grid grid-cols-3 gap-2 text-[11px] sm:grid-cols-4 lg:grid-cols-7">
                     {(
-                      ['open', 'assigned', 'in_progress', 'submitted', 'approved', 'rejected'] as const
+                      [
+                        'open',
+                        'assigned',
+                        'in_progress',
+                        'submitted',
+                        'approved',
+                        'rejected',
+                        'aborted',
+                      ] as const
                     ).map((status) => (
                       <div key={status} className="rounded-[8px] border border-grid px-2.5 py-2">
                         <p className="text-[9px] uppercase tracking-[0.08em] text-muted">

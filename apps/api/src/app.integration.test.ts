@@ -1135,4 +1135,209 @@ describe.skipIf(!SHOULD_RUN)('dring end-to-end API integration (Postgres + RustF
     expect(postRevoke.statusCode).toBe(410);
     expect(postRevoke.json().code).toBe('INVITE_REVOKED');
   });
+
+  it('allows a reviewer to abort a submitted ticket and excludes it from all statistics', async () => {
+    const filtersRes = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/artifacts/filters',
+      headers: { cookie: adminCookie },
+    });
+    expect(filtersRes.statusCode).toBe(200);
+    const modelIds = (filtersRes.json().models as Array<{ id: string; name: string }>)
+      .filter((m) => [modelAlpha, modelBeta, modelGamma].includes(m.name))
+      .map((m) => m.id);
+    expect(modelIds).toHaveLength(3);
+
+    const createMatchRes = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/admin/matches',
+      headers: { cookie: adminCookie },
+      payload: {
+        name: `Abort Stats Arena ${uniqueSuffix}`,
+        description: 'Verify aborted tickets contribute nothing to benchmark or analytics',
+        category: 'slides',
+        matchType: 'multi_model_pool',
+        modelIds,
+        splitConfig: {
+          ticketSize: 6,
+          overlapCount: 1,
+          positionSwapRatio: 0.5,
+          intraRepeatRatio: 0,
+          seed: 77,
+        },
+        generateTicketsNow: true,
+      },
+    });
+    expect(createMatchRes.statusCode).toBe(201);
+    const abortMatchId = createMatchRes.json().match.id as string;
+
+    const detailRes = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/admin/matches/${abortMatchId}`,
+      headers: { cookie: adminCookie },
+    });
+    expect(detailRes.statusCode).toBe(200);
+    const ticketId = (detailRes.json().tickets as Array<{ id: string }>)[0]!.id;
+
+    // Assign to annotator1 + reviewer
+    const assignRes = await ctx.app.inject({
+      method: 'PATCH',
+      url: `/api/admin/tickets/${ticketId}/assign`,
+      headers: { cookie: adminCookie },
+      payload: { annotatorId: ids.annotator1, reviewerId: ids.reviewer },
+    });
+    expect(assignRes.statusCode).toBe(200);
+
+    // Annotator completes and submits Revision 1
+    const wsRes = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/tickets/${ticketId}/workspace`,
+      headers: { cookie: annotator1Cookie },
+    });
+    expect(wsRes.statusCode).toBe(200);
+    const items = wsRes.json().items as Array<{ ticketItemId: string }>;
+
+    for (const item of items) {
+      const saveRes = await ctx.app.inject({
+        method: 'PUT',
+        url: `/api/tickets/${ticketId}/items/${item.ticketItemId}/annotation`,
+        headers: { cookie: annotator1Cookie },
+        payload: {
+          rawOverallChoice: 'left',
+          rawDimensionScores: {
+            visual_aesthetics: -1,
+            layout_hierarchy: -1,
+            content_fidelity: 0,
+            coherence_flow: -1,
+          },
+          note: 'Initial submission before abort test.',
+          timeSpentMs: 15_000,
+          isDraft: true,
+        },
+      });
+      expect(saveRes.statusCode).toBe(200);
+    }
+
+    const submit1Res = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/tickets/${ticketId}/submit`,
+      headers: { cookie: annotator1Cookie },
+    });
+    expect(submit1Res.statusCode).toBe(200);
+
+    // Reviewer rejects Rev 1, annotator resubmits Rev 2, then reviewer ABORTS Rev 2
+    const rejectRev1Res = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/reviews/tickets/${ticketId}`,
+      headers: { cookie: reviewerCookie },
+      payload: {
+        decision: 'rejected',
+        summaryComment: 'Low effort first pass.',
+      },
+    });
+    expect(rejectRev1Res.statusCode).toBe(201);
+    expect(rejectRev1Res.json().ticket.revision).toBe(2);
+
+    const submit2Res = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/tickets/${ticketId}/submit`,
+      headers: { cookie: annotator1Cookie },
+    });
+    expect(submit2Res.statusCode).toBe(200);
+
+    const abortRes = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/reviews/tickets/${ticketId}`,
+      headers: { cookie: reviewerCookie },
+      payload: {
+        decision: 'aborted',
+        summaryComment: 'Discarding ticket entirely.',
+      },
+    });
+    expect(abortRes.statusCode).toBe(201);
+    expect(abortRes.json().ticket.status).toBe('aborted');
+    expect(abortRes.json().ticket.revision).toBe(2);
+
+    // Aborted ticket is permanently closed: no edits, resubmits, re-reviews, or reassignments
+    const editBlocked = await ctx.app.inject({
+      method: 'PUT',
+      url: `/api/tickets/${ticketId}/items/${items[0]!.ticketItemId}/annotation`,
+      headers: { cookie: annotator1Cookie },
+      payload: {
+        rawOverallChoice: 'right',
+        rawDimensionScores: {
+          visual_aesthetics: 1,
+          layout_hierarchy: 1,
+          content_fidelity: 1,
+          coherence_flow: 1,
+        },
+        note: 'Should fail',
+        timeSpentMs: 1000,
+        isDraft: true,
+      },
+    });
+    expect(editBlocked.statusCode).toBe(409);
+
+    const submitBlocked = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/tickets/${ticketId}/submit`,
+      headers: { cookie: annotator1Cookie },
+    });
+    expect(submitBlocked.statusCode).toBe(409);
+
+    const reviewBlocked = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/reviews/tickets/${ticketId}`,
+      headers: { cookie: reviewerCookie },
+      payload: { decision: 'approved', summaryComment: 'Should fail' },
+    });
+    expect(reviewBlocked.statusCode).toBe(409);
+
+    const reassignBlocked = await ctx.app.inject({
+      method: 'PATCH',
+      url: `/api/admin/tickets/${ticketId}/assign`,
+      headers: { cookie: adminCookie },
+      payload: { annotatorId: ids.annotator2 },
+    });
+    expect(reassignBlocked.statusCode).toBe(409);
+
+    // Still visible in reviewer history with status 'aborted'
+    const revQueueRes = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/tickets/review',
+      headers: { cookie: reviewerCookie },
+    });
+    expect(revQueueRes.statusCode).toBe(200);
+    const queued = (revQueueRes.json().tickets as Array<{ id: string; status: string }>).find(
+      (t) => t.id === ticketId,
+    );
+    expect(queued?.status).toBe('aborted');
+
+    // Contributes ZERO to Benchmark (both approved-only and includeUnapproved=true)
+    for (const includeUnapproved of [false, true]) {
+      const benchRes = await ctx.app.inject({
+        method: 'GET',
+        url: `/api/benchmark?matchId=${abortMatchId}&includeUnapproved=${includeUnapproved}`,
+        headers: { cookie: adminCookie },
+      });
+      expect(benchRes.statusCode).toBe(200);
+      expect(benchRes.json().summary.totalApprovedComparisons).toBe(0);
+      expect(benchRes.json().leaderboard).toHaveLength(0);
+    }
+
+    // Contributes ZERO to Admin Analytics (even with includeUnapproved=true and prior Rev 1 rejection)
+    const analyticsRes = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/admin/analytics?matchId=${abortMatchId}&includeUnapproved=true`,
+      headers: { cookie: adminCookie },
+    });
+    expect(analyticsRes.statusCode).toBe(200);
+    const analytics = analyticsRes.json();
+    expect(analytics.overview.totalAnnotations).toBe(0);
+    expect(analytics.overview.approvedReviews).toBe(0);
+    expect(analytics.overview.rejectedReviews).toBe(0);
+    expect(analytics.overview.approvalRate).toBeNull();
+    expect(analytics.overview.ticketStatusCounts.aborted).toBe(1);
+    expect(analytics.positionBias.overall.total).toBe(0);
+  });
 });

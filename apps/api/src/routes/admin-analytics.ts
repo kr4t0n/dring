@@ -47,8 +47,12 @@ export function registerAdminAnalyticsRoutes(app: FastifyInstance, db: DbClient)
       .from(ticketReviews)
       .innerJoin(users, eq(ticketReviews.reviewerId, users.id));
 
-    const ticketIdSet = new Set(allTickets.map((t) => t.id));
-    const filteredReviews = allReviews.filter((r) => ticketIdSet.has(r.review.ticketId));
+    const activeTicketIdSet = new Set(
+      allTickets.filter((t) => t.status !== 'aborted').map((t) => t.id),
+    );
+    const filteredReviews = allReviews.filter(
+      (r) => activeTicketIdSet.has(r.review.ticketId) && r.review.decision !== 'aborted',
+    );
     const approvedCount = filteredReviews.filter((r) => r.review.decision === 'approved').length;
     const rejectedCount = filteredReviews.filter((r) => r.review.decision === 'rejected').length;
 

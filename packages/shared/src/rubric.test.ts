@@ -57,6 +57,16 @@ describe('contracts validation', () => {
     expect(parsed.success).toBe(false);
   });
 
+  it('accepts abort review decisions with or without a summary comment', () => {
+    expect(SubmitReviewRequestSchema.safeParse({ decision: 'aborted' }).success).toBe(true);
+    expect(
+      SubmitReviewRequestSchema.safeParse({
+        decision: 'aborted',
+        summaryComment: 'Duplicate low-effort submission; discard from stats.',
+      }).success,
+    ).toBe(true);
+  });
+
   it('validates a complete slides ingestion manifest', () => {
     const parsed = IngestionManifestSchema.safeParse({
       models: [{ name: 'model-alpha', provider: 'acme', version: 'v1' }],

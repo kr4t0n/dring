@@ -45,6 +45,7 @@ export const ticketStatusEnum = pgEnum('ticket_status', [
   'in_review',
   'approved',
   'rejected',
+  'aborted',
 ]);
 export const displayOrderEnum = pgEnum('display_order', ['AB', 'BA']);
 export const rawOverallChoiceEnum = pgEnum('raw_overall_choice', [
@@ -59,7 +60,7 @@ export const canonicalOverallChoiceEnum = pgEnum('canonical_overall_choice', [
   'tie',
   'both_bad',
 ]);
-export const reviewDecisionEnum = pgEnum('review_decision', ['approved', 'rejected']);
+export const reviewDecisionEnum = pgEnum('review_decision', ['approved', 'rejected', 'aborted']);
 
 export const users = pgTable(
   'users',

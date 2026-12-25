@@ -33,7 +33,9 @@ export function ReviewQueuePage() {
 
   const tickets = queueQuery.data?.tickets ?? [];
   const awaiting = tickets.filter((tk) => ['submitted', 'in_review'].includes(tk.status));
-  const completed = tickets.filter((tk) => ['approved', 'rejected'].includes(tk.status));
+  const completed = tickets.filter((tk) =>
+    ['approved', 'rejected', 'aborted'].includes(tk.status),
+  );
 
   return (
     <div className="space-y-8">
@@ -145,7 +147,15 @@ export function ReviewQueuePage() {
                           {tk.leftRightRatio.other}
                         </TableCell>
                         <TableCell>
-                          <Status state={tk.status === 'approved' ? 'done' : 'failed'}>
+                          <Status
+                            state={
+                              tk.status === 'approved'
+                                ? 'done'
+                                : tk.status === 'rejected'
+                                  ? 'failed'
+                                  : 'idle'
+                            }
+                          >
                             {tTicketStatus(tk.status)}
                           </Status>
                         </TableCell>

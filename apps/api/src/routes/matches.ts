@@ -407,6 +407,11 @@ export function registerMatchRoutes(app: FastifyInstance, db: DbClient): void {
     if (!ticket) {
       return reply.code(404).send({ error: 'Ticket not found' });
     }
+    if (ticket.status === 'aborted') {
+      return reply.code(409).send({
+        error: 'Ticket has been aborted and cannot be reassigned.',
+      });
+    }
 
     const nextAnnotatorId =
       parsed.data.annotatorId !== undefined ? parsed.data.annotatorId : ticket.annotatorId;

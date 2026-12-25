@@ -36,6 +36,7 @@ export const TICKET_STATUSES = [
   'in_review',
   'approved',
   'rejected',
+  'aborted',
 ] as const;
 export const TicketStatusSchema = z.enum(TICKET_STATUSES);
 export type TicketStatus = z.infer<typeof TicketStatusSchema>;
@@ -52,6 +53,6 @@ export const CANONICAL_OVERALL_CHOICES = ['A', 'B', 'tie', 'both_bad'] as const;
 export const CanonicalOverallChoiceSchema = z.enum(CANONICAL_OVERALL_CHOICES);
 export type CanonicalOverallChoice = z.infer<typeof CanonicalOverallChoiceSchema>;
 
-export const REVIEW_DECISIONS = ['approved', 'rejected'] as const;
+export const REVIEW_DECISIONS = ['approved', 'rejected', 'aborted'] as const;
 export const ReviewDecisionSchema = z.enum(REVIEW_DECISIONS);
 export type ReviewDecision = z.infer<typeof ReviewDecisionSchema>;

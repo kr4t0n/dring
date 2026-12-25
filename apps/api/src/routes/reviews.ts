@@ -72,14 +72,26 @@ export function registerReviewRoutes(
       .leftJoin(users, eq(tickets.annotatorId, users.id))
       .where(
         caller.isServiceToken
-          ? inArray(tickets.status, ['submitted', 'in_review', 'approved', 'rejected'])
+          ? inArray(tickets.status, ['submitted', 'in_review', 'approved', 'rejected', 'aborted'])
           : caller.roles.includes('admin')
             ? and(
-                inArray(tickets.status, ['submitted', 'in_review', 'approved', 'rejected']),
+                inArray(tickets.status, [
+                  'submitted',
+                  'in_review',
+                  'approved',
+                  'rejected',
+                  'aborted',
+                ]),
                 or(isNull(tickets.annotatorId), ne(tickets.annotatorId, caller.id)),
               )
             : and(
-                inArray(tickets.status, ['submitted', 'in_review', 'approved', 'rejected']),
+                inArray(tickets.status, [
+                  'submitted',
+                  'in_review',
+                  'approved',
+                  'rejected',
+                  'aborted',
+                ]),
                 or(isNull(tickets.annotatorId), ne(tickets.annotatorId, caller.id)),
                 or(isNull(tickets.reviewerId), eq(tickets.reviewerId, caller.id)),
               ),
@@ -243,7 +255,7 @@ export function registerReviewRoutes(
       return reply.code(403).send({
         error:
           submitAccess.reason === 'self_review'
-            ? 'Conflict of interest: a reviewer cannot approve or reject their own annotations.'
+            ? 'Conflict of interest: a reviewer cannot review their own annotations.'
             : 'This ticket is assigned to another reviewer.',
       });
     }
@@ -267,11 +279,11 @@ export function registerReviewRoutes(
         })
         .returning();
 
-      if (parsed.data.decision === 'approved') {
+      if (parsed.data.decision === 'approved' || parsed.data.decision === 'aborted') {
         const [updatedTicket] = await tx
           .update(tickets)
           .set({
-            status: 'approved',
+            status: parsed.data.decision,
             reviewerId: caller.id,
             reviewedAt: now,
           })

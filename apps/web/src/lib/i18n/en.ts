@@ -18,6 +18,7 @@ export const en = {
   'nav.admin': 'Admin',
 
   // Common
+  'common.cancel': 'Cancel',
   'common.close': 'Close',
   'common.clear': 'Clear',
   'common.view': 'View',
@@ -61,6 +62,7 @@ export const en = {
   'ticketStatus.in_review': 'in review',
   'ticketStatus.approved': 'approved',
   'ticketStatus.rejected': 'rejected',
+  'ticketStatus.aborted': 'aborted',
 
   'matchStatus.draft': 'draft',
   'matchStatus.active': 'active',
@@ -225,7 +227,7 @@ export const en = {
   'annotate.openPool': 'Open Pool (Self-Claim)',
   'annotate.blindPairsMeta': '{count} blind pairs · {category}',
   'annotate.claimTicket': 'Claim Ticket',
-  'annotate.submittedAndApproved': 'Submitted & Approved',
+  'annotate.submittedAndApproved': 'Submitted & Closed',
   'annotate.inspectSubmission': 'Inspect Submission',
 
   // Annotate Workspace
@@ -247,6 +249,9 @@ export const en = {
     'Your annotations have been locked for Revision {rev} and placed in the reviewer queue.',
   'workspace.actionRequired': 'Action required',
   'workspace.returnedTitle': 'Returned from Review (Revision {rev})',
+  'workspace.abortedTitle': 'Ticket aborted during review',
+  'workspace.abortedBody':
+    'This ticket was discarded by a reviewer and is excluded from benchmark and analytics statistics.',
   'workspace.ticketPairsAria': 'Ticket pairs',
   'workspace.pairs': 'Pairs',
   'workspace.prevPair': 'Prev Pair',
@@ -320,9 +325,15 @@ export const en = {
   'reviewInspect.decisionTitle': 'Review Decision',
   'reviewInspect.summaryCommentLabel': 'Summary Comment (required if rejecting)',
   'reviewInspect.summaryCommentPlaceholder':
-    'Optional note on approval, or clear revision guidance if rejecting...',
+    'Optional note on approval or abort, or clear revision guidance if rejecting...',
   'reviewInspect.approveTicket': 'Approve Ticket',
   'reviewInspect.rejectTicket': 'Reject & Return to Annotator',
+  'reviewInspect.abortTicket': 'Abort Ticket',
+  'reviewInspect.abortHint': 'Discard permanently — excluded from all statistics and not returned.',
+  'reviewInspect.abortConfirmTitle': 'Abort Ticket #{num}?',
+  'reviewInspect.abortConfirmBody':
+    'This ticket will be permanently discarded, will not be returned to the annotator, and will contribute nothing to benchmark or analytics statistics.',
+  'reviewInspect.abortConfirmAction': 'Confirm Abort',
   'reviewInspect.alreadyStatusTitle': 'Ticket already {status}',
   'reviewInspect.alreadyStatusBody': 'This ticket revision is no longer awaiting review.',
   'reviewInspect.reviewHistory': 'Review History',

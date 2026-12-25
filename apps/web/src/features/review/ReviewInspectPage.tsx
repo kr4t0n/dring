@@ -8,6 +8,7 @@ import { Badge } from '../../components/nodex/badge/component';
 import { Button } from '../../components/nodex/button/component';
 import { Card, CardBody, CardSubtitle, CardTitle } from '../../components/nodex/card/component';
 import { Details } from '../../components/nodex/details/component';
+import { Dialog, DialogAction } from '../../components/nodex/dialog/component';
 import { Rule } from '../../components/nodex/rule/component';
 import { Stat, StatGroup } from '../../components/nodex/stat/component';
 import { Status } from '../../components/nodex/status/component';
@@ -32,6 +33,7 @@ export function ReviewInspectPage() {
   const [itemFeedback, setItemFeedback] = useState<Record<string, ReviewItemFeedback>>({});
   const [summaryComment, setSummaryComment] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [abortDialogOpen, setAbortDialogOpen] = useState(false);
 
   const decisionMutation = useMutation({
     mutationFn: (decision: ReviewDecision) => {
@@ -53,11 +55,13 @@ export function ReviewInspectPage() {
     },
     onSuccess: () => {
       setErrorMessage(null);
+      setAbortDialogOpen(false);
       void queryClient.invalidateQueries({ queryKey: ['tickets', 'review'] });
       void queryClient.invalidateQueries({ queryKey: ['review', 'ticket', ticketId] });
       navigate('/review');
     },
     onError: (err) => {
+      setAbortDialogOpen(false);
       setErrorMessage(err instanceof ApiError ? err.message : t('reviewInspect.submitError'));
     },
   });
@@ -125,7 +129,9 @@ export function ReviewInspectPage() {
                   ? 'done'
                   : data.ticket.status === 'rejected'
                     ? 'failed'
-                    : 'working'
+                    : data.ticket.status === 'aborted'
+                      ? 'idle'
+                      : 'working'
               }
             >
               {tTicketStatus(data.ticket.status)}
@@ -369,6 +375,48 @@ export function ReviewInspectPage() {
                     {t('reviewInspect.rejectTicket')}
                   </Button>
                 </div>
+
+                <Rule dashed />
+
+                <div className="space-y-2">
+                  <Button
+                    variant="quiet"
+                    disabled={decisionMutation.isPending}
+                    onClick={() => setAbortDialogOpen(true)}
+                    className="w-full justify-center border border-dashed border-grid hover:border-ink"
+                  >
+                    {t('reviewInspect.abortTicket')}
+                  </Button>
+                  <p className="text-[10.5px] leading-[1.5] text-muted">
+                    {t('reviewInspect.abortHint')}
+                  </p>
+                </div>
+
+                <Dialog
+                  open={abortDialogOpen}
+                  onOpenChange={setAbortDialogOpen}
+                  title={t('reviewInspect.abortConfirmTitle', {
+                    num: data.ticket.sequenceNumber,
+                  })}
+                  description={t('reviewInspect.abortConfirmBody')}
+                  actions={
+                    <>
+                      <DialogAction
+                        disabled={decisionMutation.isPending}
+                        onClick={() => setAbortDialogOpen(false)}
+                      >
+                        {t('common.cancel')}
+                      </DialogAction>
+                      <DialogAction
+                        confirm
+                        disabled={decisionMutation.isPending}
+                        onClick={() => decisionMutation.mutate('aborted')}
+                      >
+                        {t('reviewInspect.abortConfirmAction')}
+                      </DialogAction>
+                    </>
+                  }
+                />
               </>
             ) : (
               <Alert

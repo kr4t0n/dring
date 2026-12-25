@@ -19,6 +19,7 @@ export const zh: Record<TranslationKey, string> = {
   'nav.admin': '管理',
 
   // Common
+  'common.cancel': '取消',
   'common.close': '关闭',
   'common.clear': '清空',
   'common.view': '查看',
@@ -62,6 +63,7 @@ export const zh: Record<TranslationKey, string> = {
   'ticketStatus.in_review': '审核中',
   'ticketStatus.approved': '已通过',
   'ticketStatus.rejected': '已驳回',
+  'ticketStatus.aborted': '已废弃',
 
   'matchStatus.draft': '草稿',
   'matchStatus.active': '进行中',
@@ -219,7 +221,7 @@ export const zh: Record<TranslationKey, string> = {
   'annotate.openPool': '开放工单池（自助认领）',
   'annotate.blindPairsMeta': '{count} 组盲测对比 · {category}',
   'annotate.claimTicket': '认领工单',
-  'annotate.submittedAndApproved': '已提交与已通过',
+  'annotate.submittedAndApproved': '已提交与已结单',
   'annotate.inspectSubmission': '查看提交记录',
 
   // Annotate Workspace
@@ -240,6 +242,8 @@ export const zh: Record<TranslationKey, string> = {
   'workspace.submittedBody': '您的标注结果已锁定为版本 {rev}，并进入审核队列。',
   'workspace.actionRequired': '需要处理',
   'workspace.returnedTitle': '审核驳回（版本 {rev}）',
+  'workspace.abortedTitle': '工单已在审核阶段废弃',
+  'workspace.abortedBody': '该工单已被审核员废弃，不会退回修改，也不会计入任何榜单或质量统计。',
   'workspace.ticketPairsAria': '工单对比条目',
   'workspace.pairs': '切换条目',
   'workspace.prevPair': '上一组',
@@ -310,9 +314,15 @@ export const zh: Record<TranslationKey, string> = {
     '说明此组对比需重新核查的问题（例如维度评分与文字理由不一致）...',
   'reviewInspect.decisionTitle': '审核结论',
   'reviewInspect.summaryCommentLabel': '总体评语（驳回时必填）',
-  'reviewInspect.summaryCommentPlaceholder': '通过时可留空，驳回时请给出清晰的修改指导...',
+  'reviewInspect.summaryCommentPlaceholder': '通过或废弃时可留空，驳回时请给出清晰的修改指导...',
   'reviewInspect.approveTicket': '通过工单',
   'reviewInspect.rejectTicket': '驳回并退回标注员',
+  'reviewInspect.abortTicket': '废弃工单',
+  'reviewInspect.abortHint': '永久丢弃该工单——不退回标注员，不计入任何统计数据。',
+  'reviewInspect.abortConfirmTitle': '确认废弃工单 #{num}？',
+  'reviewInspect.abortConfirmBody':
+    '该工单将被永久废弃，不会退回给标注员，且不会对排行榜或后台统计数据产生任何贡献。',
+  'reviewInspect.abortConfirmAction': '确认废弃',
   'reviewInspect.alreadyStatusTitle': '工单状态已为「{status}」',
   'reviewInspect.alreadyStatusBody': '该版本工单已不在待审状态。',
   'reviewInspect.reviewHistory': '审核历史',

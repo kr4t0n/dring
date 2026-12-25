@@ -11,6 +11,7 @@ import {
   users,
 } from '../db/schema.js';
 import { requireAnyRole, type AuthUser } from '../plugins/auth.js';
+import { isUserManagedBy } from '../services/manager-access.js';
 import type { S3Service } from '../services/s3.js';
 import { buildBlindTicketWorkspace } from './tickets.js';
 
@@ -189,7 +190,6 @@ export function registerReviewRoutes(
             name: users.name,
             email: users.email,
             background: users.background,
-            managerId: users.managerId,
           })
           .from(users)
           .where(eq(users.id, workspace.ticket.annotatorId))
@@ -197,7 +197,9 @@ export function registerReviewRoutes(
       : [];
 
     const isManagedAnnotator = Boolean(
-      !caller.isServiceToken && annotator?.managerId && annotator.managerId === caller.id,
+      !caller.isServiceToken &&
+        workspace.ticket.annotatorId &&
+        (await isUserManagedBy(db, workspace.ticket.annotatorId, caller.id)),
     );
 
     const inspectAccess = evaluateReviewerTicketAccess(caller, workspace.ticket, 'inspect', {
@@ -289,14 +291,9 @@ export function registerReviewRoutes(
       return reply.code(404).send({ error: 'Ticket not found' });
     }
 
-    const [annotator] = ticket.annotatorId
-      ? await db
-          .select({ managerId: users.managerId })
-          .from(users)
-          .where(eq(users.id, ticket.annotatorId))
-          .limit(1)
-      : [];
-    const isManagedAnnotator = Boolean(annotator?.managerId && annotator.managerId === caller.id);
+    const isManagedAnnotator = Boolean(
+      ticket.annotatorId && (await isUserManagedBy(db, ticket.annotatorId, caller.id)),
+    );
 
     const submitAccess = evaluateReviewerTicketAccess(caller, ticket, 'submit', {
       isManagedAnnotator,

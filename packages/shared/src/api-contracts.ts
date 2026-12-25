@@ -42,7 +42,7 @@ export const CreateInviteRequestSchema = z
     requireApproval: z.boolean().optional(),
     allowedEmailDomains: z.array(EmailDomainSchema).max(20).default([]),
     expiresInHours: z.number().int().min(1).max(24 * 365).nullable().optional(),
-    managerId: z.string().uuid().nullable().optional(),
+    managerIds: z.array(z.string().uuid()).max(50).optional(),
   })
   .superRefine((data, ctx) => {
     if (data.count > 1 && data.maxUses > 1) {
@@ -61,7 +61,7 @@ export const CreateUserRequestSchema = z.object({
   password: z.string().min(8).max(200),
   roles: z.array(UserRoleSchema).min(1),
   background: z.string().max(1000).default(''),
-  managerId: z.string().uuid().nullable().optional(),
+  managerIds: z.array(z.string().uuid()).max(50).optional(),
 });
 export type CreateUserRequest = z.infer<typeof CreateUserRequestSchema>;
 
@@ -69,7 +69,7 @@ export const UpdateUserRolesRequestSchema = z.object({
   roles: z.array(UserRoleSchema).min(1),
   isActive: z.boolean().optional(),
   background: z.string().max(1000).optional(),
-  managerId: z.string().uuid().nullable().optional(),
+  managerIds: z.array(z.string().uuid()).max(50).optional(),
 });
 export type UpdateUserRolesRequest = z.infer<typeof UpdateUserRolesRequestSchema>;
 
@@ -80,7 +80,7 @@ export const UpdateUserRequestSchema = z
     roles: z.array(UserRoleSchema).min(1).optional(),
     isActive: z.boolean().optional(),
     approvalStatus: UserApprovalStatusSchema.optional(),
-    managerId: z.string().uuid().nullable().optional(),
+    managerIds: z.array(z.string().uuid()).max(50).optional(),
   })
   .refine(
     (v) =>
@@ -89,21 +89,37 @@ export const UpdateUserRequestSchema = z
       v.roles !== undefined ||
       v.isActive !== undefined ||
       v.approvalStatus !== undefined ||
-      v.managerId !== undefined,
+      v.managerIds !== undefined,
     { message: 'At least one field must be provided' },
   );
 export type UpdateUserRequest = z.infer<typeof UpdateUserRequestSchema>;
 
+export const BulkManagerModeSchema = z.enum(['add', 'remove', 'replace']);
+export type BulkManagerMode = z.infer<typeof BulkManagerModeSchema>;
+
 export const BulkAssignManagerRequestSchema = z
   .object({
-    managerId: z.string().uuid().nullable(),
+    mode: BulkManagerModeSchema.default('add'),
+    managerIds: z.array(z.string().uuid()).max(50),
     inviteId: z.string().uuid().optional(),
     userIds: z.array(z.string().uuid()).min(1).max(1000).optional(),
   })
-  .refine(
-    (v) => v.inviteId !== undefined || (v.userIds !== undefined && v.userIds.length > 0),
-    { message: 'Either inviteId or userIds must be provided' },
-  );
+  .superRefine((v, ctx) => {
+    if (v.inviteId === undefined && (v.userIds === undefined || v.userIds.length === 0)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Either inviteId or userIds must be provided',
+        path: ['inviteId'],
+      });
+    }
+    if ((v.mode === 'add' || v.mode === 'remove') && v.managerIds.length === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'At least one managerId is required for add or remove mode',
+        path: ['managerIds'],
+      });
+    }
+  });
 export type BulkAssignManagerRequest = z.infer<typeof BulkAssignManagerRequestSchema>;
 
 export const ManagerOverviewQuerySchema = z.object({

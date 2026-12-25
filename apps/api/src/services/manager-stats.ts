@@ -1,4 +1,5 @@
 import type { RawOverallChoice, TicketStatus } from '@dring/shared';
+import type { ManagerRef } from './manager-access.js';
 
 export interface ManagerAnnotatorInput {
   id: string;
@@ -6,8 +7,7 @@ export interface ManagerAnnotatorInput {
   email: string;
   background: string;
   inviteLabel: string | null;
-  managerId: string | null;
-  managerName: string | null;
+  managers: ManagerRef[];
   isActive: boolean;
 }
 
@@ -51,8 +51,7 @@ export interface ManagerAnnotatorStats {
   email: string;
   background: string;
   inviteLabel: string | null;
-  managerId: string | null;
-  managerName: string | null;
+  managers: ManagerRef[];
   isActive: boolean;
   questionsAssigned: number;
   questionsConsumed: number;
@@ -354,8 +353,7 @@ export function buildManagerOverview(params: {
       email: acc.info.email,
       background: acc.info.background,
       inviteLabel: acc.info.inviteLabel,
-      managerId: acc.info.managerId,
-      managerName: acc.info.managerName,
+      managers: acc.info.managers,
       isActive: acc.info.isActive,
       questionsAssigned: acc.questionsAssigned,
       questionsConsumed: acc.questionsConsumed,

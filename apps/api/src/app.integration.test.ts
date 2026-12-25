@@ -1341,16 +1341,19 @@ describe.skipIf(!SHOULD_RUN)('dring end-to-end API integration (Postgres + RustF
     expect(analytics.positionBias.overall.total).toBe(0);
   });
 
-  it('scopes manager dashboard stats and quick-review permissions strictly to managed annotators', async () => {
-    // 1. Seed two manager accounts
+  it('scopes manager dashboard stats and quick-review permissions strictly to managed annotators (including many-to-many layered managers)', async () => {
+    // 1. Seed three manager accounts (mgr1 = L1 lead, mgr2 = separate team lead, mgr3 = L2 ops director)
     const mgr1Email = `mgr1-${uniqueSuffix}@dring.test`;
     const mgr2Email = `mgr2-${uniqueSuffix}@dring.test`;
+    const mgr3Email = `mgr3-${uniqueSuffix}@dring.test`;
     const mgr1Id = await seedUser(mgr1Email, 'Manager One', ['manager']);
     const mgr2Id = await seedUser(mgr2Email, 'Manager Two', ['manager']);
+    const mgr3Id = await seedUser(mgr3Email, 'Manager Layer Two', ['manager']);
     const mgr1Cookie = await loginAs(mgr1Email);
     const mgr2Cookie = await loginAs(mgr2Email);
+    const mgr3Cookie = await loginAs(mgr3Email);
 
-    // 2. Invite with default managerId automatically binds new self-registered annotator to mgr1
+    // 2. Invite with default managerIds automatically binds new self-registered annotator to mgr1
     const mgrInviteRes = await ctx.app.inject({
       method: 'POST',
       url: '/api/admin/invites',
@@ -1360,12 +1363,16 @@ describe.skipIf(!SHOULD_RUN)('dring end-to-end API integration (Postgres + RustF
         roles: ['annotator'],
         maxUses: 5,
         requireApproval: false,
-        managerId: mgr1Id,
+        managerIds: [mgr1Id],
       },
     });
     expect(mgrInviteRes.statusCode).toBe(201);
-    const mgrInvite = mgrInviteRes.json().invites[0] as { id: string; code: string; managerId: string };
-    expect(mgrInvite.managerId).toBe(mgr1Id);
+    const mgrInvite = mgrInviteRes.json().invites[0] as {
+      id: string;
+      code: string;
+      managers: Array<{ id: string; name: string }>;
+    };
+    expect(mgrInvite.managers.map((m) => m.id)).toEqual([mgr1Id]);
 
     const managedAnnEmail = `managed-ann-${uniqueSuffix}@example.org`;
     const regManagedRes = await ctx.app.inject({
@@ -1383,12 +1390,48 @@ describe.skipIf(!SHOULD_RUN)('dring end-to-end API integration (Postgres + RustF
     const managedAnnId = regManagedRes.json().user.id as string;
     const managedAnnCookie = extractSessionCookie(regManagedRes.headers);
 
+    // 2b. Invite with MULTIPLE default managers binds self-registered user to BOTH managers
+    const dualInviteRes = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/admin/invites',
+      headers: { cookie: adminCookie },
+      payload: {
+        label: `Dual Managed Batch ${uniqueSuffix}`,
+        roles: ['annotator'],
+        maxUses: 5,
+        requireApproval: false,
+        managerIds: [mgr1Id, mgr3Id],
+      },
+    });
+    expect(dualInviteRes.statusCode).toBe(201);
+    const dualInvite = dualInviteRes.json().invites[0] as {
+      id: string;
+      code: string;
+      managers: Array<{ id: string; name: string }>;
+    };
+    expect(dualInvite.managers.map((m) => m.id).sort()).toEqual([mgr1Id, mgr3Id].sort());
+
+    const dualAnnEmail = `dual-ann-${uniqueSuffix}@example.org`;
+    const regDualRes = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: {
+        inviteCode: dualInvite.code,
+        name: 'Dual Managed Annotator',
+        email: dualAnnEmail,
+        password: 'strong-password-123',
+        background: 'Consulting & decks',
+      },
+    });
+    expect(regDualRes.statusCode).toBe(201);
+    const dualAnnId = regDualRes.json().user.id as string;
+
     // 3. Bulk-assign existing annotator1 -> mgr1 and annotator2 -> mgr2
     const bulk1Res = await ctx.app.inject({
       method: 'POST',
       url: '/api/admin/users/bulk-manager',
       headers: { cookie: adminCookie },
-      payload: { managerId: mgr1Id, userIds: [ids.annotator1] },
+      payload: { mode: 'add', managerIds: [mgr1Id], userIds: [ids.annotator1] },
     });
     expect(bulk1Res.statusCode).toBe(200);
     expect(bulk1Res.json().updatedCount).toBe(1);
@@ -1397,10 +1440,20 @@ describe.skipIf(!SHOULD_RUN)('dring end-to-end API integration (Postgres + RustF
       method: 'POST',
       url: '/api/admin/users/bulk-manager',
       headers: { cookie: adminCookie },
-      payload: { managerId: mgr2Id, userIds: [ids.annotator2] },
+      payload: { mode: 'add', managerIds: [mgr2Id], userIds: [ids.annotator2] },
     });
     expect(bulk2Res.statusCode).toBe(200);
     expect(bulk2Res.json().updatedCount).toBe(1);
+
+    // 3b. Bulk-ADD Layer-2 manager (mgr3) to mgrInvite cohort without wiping out mgr1!
+    const bulkAddL2Res = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/admin/users/bulk-manager',
+      headers: { cookie: adminCookie },
+      payload: { mode: 'add', managerIds: [mgr3Id], inviteId: mgrInvite.id },
+    });
+    expect(bulkAddL2Res.statusCode).toBe(200);
+    expect(bulkAddL2Res.json().updatedCount).toBe(1);
 
     // 4. Create a fresh match with 1 ticket for managedAnn, explicitly assigned to otherReviewer
     const filtersRes = await ctx.app.inject({
@@ -1509,7 +1562,44 @@ describe.skipIf(!SHOULD_RUN)('dring end-to-end API integration (Postgres + RustF
     expect(ann1Row.tickets.aborted).toBeGreaterThanOrEqual(1);
     expect(mgr1Overview.tickets.find((t) => t.id === managedTicketId)?.canSubmitReview).toBe(true);
 
-    // 6. Manager 2 CANNOT inspect or review Manager 1's annotator ticket (403)
+    // 5b. Layer-2 manager (mgr3) ALSO sees managedAnn + dualAnn (not annotator1/annotator2) and CAN inspect managedTicketId
+    const mgr3OverviewRes = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/manager/overview',
+      headers: { cookie: mgr3Cookie },
+    });
+    expect(mgr3OverviewRes.statusCode).toBe(200);
+    const mgr3AnnIds = (mgr3OverviewRes.json().annotators as Array<{ id: string }>).map((a) => a.id);
+    expect(mgr3AnnIds).toContain(managedAnnId);
+    expect(mgr3AnnIds).toContain(dualAnnId);
+    expect(mgr3AnnIds).not.toContain(ids.annotator1);
+    expect(mgr3AnnIds).not.toContain(ids.annotator2);
+
+    const mgr3Inspect = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/reviews/tickets/${managedTicketId}`,
+      headers: { cookie: mgr3Cookie },
+    });
+    expect(mgr3Inspect.statusCode).toBe(200);
+    expect(mgr3Inspect.json().canSubmitReview).toBe(true);
+
+    // 5c. Admin "All Managers" view deduplicates shared annotators (never double-counted!)
+    const adminAllMgrsRes = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/manager/overview?matchId=${mgrMatchId}`,
+      headers: { cookie: adminCookie },
+    });
+    expect(adminAllMgrsRes.statusCode).toBe(200);
+    const adminAll = adminAllMgrsRes.json() as {
+      summary: { questionsConsumed: number };
+      annotators: Array<{ id: string; managers: Array<{ id: string; name: string }> }>;
+    };
+    const matchingManagedRows = adminAll.annotators.filter((a) => a.id === managedAnnId);
+    expect(matchingManagedRows).toHaveLength(1);
+    expect(matchingManagedRows[0]!.managers.map((m) => m.id).sort()).toEqual([mgr1Id, mgr3Id].sort());
+    expect(adminAll.summary.questionsConsumed).toBe(6);
+
+    // 6. Manager 2 CANNOT inspect or review Manager 1/3's annotator ticket (403)
     const mgr2InspectBlocked = await ctx.app.inject({
       method: 'GET',
       url: `/api/reviews/tickets/${managedTicketId}`,
@@ -1546,5 +1636,29 @@ describe.skipIf(!SHOULD_RUN)('dring end-to-end API integration (Postgres + RustF
     expect(mgr1Approve.statusCode).toBe(201);
     expect(mgr1Approve.json().ticket.status).toBe('approved');
     expect(mgr1Approve.json().ticket.reviewerId).toBe(mgr1Id);
+
+    // 8. Bulk REMOVE detaches mgr3 from mgrInvite cohort while preserving mgr1
+    const bulkRemoveL2Res = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/admin/users/bulk-manager',
+      headers: { cookie: adminCookie },
+      payload: { mode: 'remove', managerIds: [mgr3Id], inviteId: mgrInvite.id },
+    });
+    expect(bulkRemoveL2Res.statusCode).toBe(200);
+    expect(bulkRemoveL2Res.json().updatedCount).toBe(1);
+
+    const mgr3BlockedAfterRemove = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/reviews/tickets/${managedTicketId}`,
+      headers: { cookie: mgr3Cookie },
+    });
+    expect(mgr3BlockedAfterRemove.statusCode).toBe(403);
+
+    const mgr1StillAllowed = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/reviews/tickets/${managedTicketId}`,
+      headers: { cookie: mgr1Cookie },
+    });
+    expect(mgr1StillAllowed.statusCode).toBe(200);
   });
 });

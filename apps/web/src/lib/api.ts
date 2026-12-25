@@ -212,14 +212,18 @@ export interface ManagerTicketStatusBreakdownDto {
   aborted: number;
 }
 
+export interface ManagerRefDto {
+  id: string;
+  name: string;
+}
+
 export interface ManagerAnnotatorStatsDto {
   id: string;
   name: string;
   email: string;
   background: string;
   inviteLabel: string | null;
-  managerId: string | null;
-  managerName: string | null;
+  managers: ManagerRefDto[];
   isActive: boolean;
   questionsAssigned: number;
   questionsConsumed: number;
@@ -392,8 +396,7 @@ export interface AdminUserDto {
   inviteId: string | null;
   inviteLabel: string | null;
   inviteCode: string | null;
-  managerId: string | null;
-  managerName: string | null;
+  managers: ManagerRefDto[];
   registeredIp: string | null;
   duplicateSignals: DuplicateSignalDto[];
   roles: UserRole[];
@@ -413,8 +416,7 @@ export interface AdminInviteDto {
   usedCount: number;
   requireApproval: boolean;
   allowedEmailDomains: string[];
-  managerId: string | null;
-  managerName: string | null;
+  managers: ManagerRefDto[];
   status: InviteStatus;
   expiresAt: string | null;
   revokedAt: string | null;

@@ -6,11 +6,22 @@ import {
   UpdateUserRolesRequestSchema,
   type InviteRole,
 } from '@dring/shared';
-import { and, asc, desc, eq, inArray, ne, or } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, or } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { DbClient } from '../db/index.js';
-import { registrationInvites, userRoles, users } from '../db/schema.js';
+import {
+  registrationInviteManagers,
+  registrationInvites,
+  userManagers,
+  userRoles,
+  users,
+} from '../db/schema.js';
 import { requireAnyRole } from '../plugins/auth.js';
+import {
+  resolveManagerRefs,
+  validateManagerCandidates,
+  type ManagerRef,
+} from '../services/manager-access.js';
 import { hashPassword } from '../services/password.js';
 import {
   canonicalizeEmail,
@@ -20,42 +31,9 @@ import {
   normalizeEmail,
 } from '../services/registration.js';
 
-async function validateManagerCandidate(
-  db: DbClient,
-  managerId: string | null | undefined,
-  excludeUserId?: string,
-): Promise<{ ok: true; managerName: string | null } | { ok: false; error: string }> {
-  if (!managerId) {
-    return { ok: true, managerName: null };
-  }
-  if (excludeUserId && managerId === excludeUserId) {
-    return { ok: false, error: 'A user cannot be assigned as their own manager.' };
-  }
-  const [mgr] = await db
-    .select({ id: users.id, name: users.name, approvalStatus: users.approvalStatus })
-    .from(users)
-    .where(eq(users.id, managerId))
-    .limit(1);
-  if (!mgr || mgr.approvalStatus !== 'approved') {
-    return { ok: false, error: 'Selected manager account was not found or is not approved.' };
-  }
-  const roles = await db
-    .select({ role: userRoles.role })
-    .from(userRoles)
-    .where(eq(userRoles.userId, managerId));
-  const hasManagerRole = roles.some((r) => r.role === 'manager' || r.role === 'admin');
-  if (!hasManagerRole) {
-    return {
-      ok: false,
-      error: 'Selected user must hold the manager or admin role before managing annotators.',
-    };
-  }
-  return { ok: true, managerName: mgr.name };
-}
-
 function serializeInvite(
   invite: typeof registrationInvites.$inferSelect,
-  managerNameById?: ReadonlyMap<string, string>,
+  managers: ManagerRef[] = [],
 ) {
   return {
     id: invite.id,
@@ -67,8 +45,7 @@ function serializeInvite(
     usedCount: invite.usedCount,
     requireApproval: invite.requireApproval,
     allowedEmailDomains: invite.allowedEmailDomains,
-    managerId: invite.managerId,
-    managerName: invite.managerId ? (managerNameById?.get(invite.managerId) ?? null) : null,
+    managers,
     status: evaluateInviteStatus(invite),
     expiresAt: invite.expiresAt,
     revokedAt: invite.revokedAt,
@@ -81,10 +58,19 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
     const caller = requireAnyRole(request, reply, ['admin']);
     if (!caller) return;
 
-    const [allUsers, allRoles, allInvites] = await Promise.all([
+    const [allUsers, allRoles, allUserManagers, allInvites] = await Promise.all([
       db.select().from(users).orderBy(asc(users.createdAt)),
       db.select().from(userRoles),
-      db.select({ id: registrationInvites.id, label: registrationInvites.label, code: registrationInvites.code }).from(registrationInvites),
+      db
+        .select({ userId: userManagers.userId, managerId: userManagers.managerId })
+        .from(userManagers),
+      db
+        .select({
+          id: registrationInvites.id,
+          label: registrationInvites.label,
+          code: registrationInvites.code,
+        })
+        .from(registrationInvites),
     ]);
 
     const rolesByUser = new Map<string, string[]>();
@@ -92,6 +78,13 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
       const list = rolesByUser.get(row.userId) ?? [];
       list.push(row.role);
       rolesByUser.set(row.userId, list);
+    }
+
+    const managerIdsByUser = new Map<string, string[]>();
+    for (const edge of allUserManagers) {
+      const list = managerIdsByUser.get(edge.userId) ?? [];
+      list.push(edge.managerId);
+      managerIdsByUser.set(edge.userId, list);
     }
 
     const inviteById = new Map(allInvites.map((inv) => [inv.id, inv]));
@@ -111,8 +104,7 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
           inviteId: u.inviteId,
           inviteLabel: invite?.label ?? null,
           inviteCode: invite?.code ?? null,
-          managerId: u.managerId,
-          managerName: u.managerId ? (userNameById.get(u.managerId) ?? null) : null,
+          managers: resolveManagerRefs(managerIdsByUser.get(u.id) ?? [], userNameById),
           registeredIp: u.registeredIp,
           duplicateSignals: duplicateSignalsByUser.get(u.id) ?? [],
           roles: rolesByUser.get(u.id) ?? [],
@@ -145,7 +137,7 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
       return reply.code(409).send({ error: 'A user with this email already exists' });
     }
 
-    const mgrCheck = await validateManagerCandidate(db, parsed.data.managerId ?? null);
+    const mgrCheck = await validateManagerCandidates(db, parsed.data.managerIds);
     if (!mgrCheck.ok) {
       return reply.code(400).send({ error: mgrCheck.error });
     }
@@ -162,7 +154,6 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
           passwordHash,
           isActive: true,
           approvalStatus: 'approved',
-          managerId: parsed.data.managerId ?? null,
         })
         .returning();
 
@@ -175,6 +166,13 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
         .insert(userRoles)
         .values(uniqueRoles.map((role) => ({ userId: inserted.id, role })));
 
+      if (mgrCheck.managers.length > 0) {
+        await tx
+          .insert(userManagers)
+          .values(mgrCheck.managers.map((m) => ({ userId: inserted.id, managerId: m.id })))
+          .onConflictDoNothing();
+      }
+
       return {
         id: inserted.id,
         email: inserted.email,
@@ -185,8 +183,7 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
         inviteId: inserted.inviteId,
         inviteLabel: null,
         inviteCode: null,
-        managerId: inserted.managerId,
-        managerName: mgrCheck.managerName,
+        managers: mgrCheck.managers,
         registeredIp: inserted.registeredIp,
         duplicateSignals: [],
         roles: uniqueRoles,
@@ -208,9 +205,22 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
         .send({ error: 'Invalid bulk manager assignment payload', details: parsed.error.flatten() });
     }
 
-    const mgrCheck = await validateManagerCandidate(db, parsed.data.managerId);
-    if (!mgrCheck.ok) {
-      return reply.code(400).send({ error: mgrCheck.error });
+    const mode = parsed.data.mode;
+    const uniqueManagerIds = [...new Set(parsed.data.managerIds)];
+    let validatedManagers: ManagerRef[] = [];
+
+    if (mode === 'add' || mode === 'replace') {
+      const mgrCheck = await validateManagerCandidates(db, uniqueManagerIds);
+      if (!mgrCheck.ok) {
+        return reply.code(400).send({ error: mgrCheck.error });
+      }
+      validatedManagers = mgrCheck.managers;
+    } else if (uniqueManagerIds.length > 0) {
+      const mgrRows = await db
+        .select({ id: users.id, name: users.name })
+        .from(users)
+        .where(inArray(users.id, uniqueManagerIds));
+      validatedManagers = mgrRows.sort((a, b) => a.name.localeCompare(b.name));
     }
 
     const targetConditions = [];
@@ -221,23 +231,90 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
       targetConditions.push(inArray(users.id, parsed.data.userIds));
     }
 
-    const whereClause = parsed.data.managerId
-      ? and(...targetConditions, ne(users.id, parsed.data.managerId))
-      : and(...targetConditions);
+    const targetUsers = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(...targetConditions));
+    const targetUserIds = targetUsers.map((u) => u.id);
 
-    const updatedRows = await db
-      .update(users)
-      .set({
-        managerId: parsed.data.managerId,
-        updatedAt: new Date(),
-      })
-      .where(whereClause)
-      .returning({ id: users.id });
+    if (targetUserIds.length === 0) {
+      return reply.send({
+        updatedCount: 0,
+        mode,
+        managers: validatedManagers,
+      });
+    }
+
+    const updatedCount = await db.transaction(async (tx) => {
+      if (mode === 'add') {
+        const edges: Array<{ userId: string; managerId: string }> = [];
+        for (const uid of targetUserIds) {
+          for (const mid of uniqueManagerIds) {
+            if (uid !== mid) {
+              edges.push({ userId: uid, managerId: mid });
+            }
+          }
+        }
+        if (edges.length === 0) return 0;
+        const inserted = await tx
+          .insert(userManagers)
+          .values(edges)
+          .onConflictDoNothing()
+          .returning({ userId: userManagers.userId });
+        const touchedUsers = new Set(inserted.map((r) => r.userId));
+        if (touchedUsers.size > 0) {
+          await tx
+            .update(users)
+            .set({ updatedAt: new Date() })
+            .where(inArray(users.id, [...touchedUsers]));
+        }
+        return touchedUsers.size;
+      }
+
+      if (mode === 'remove') {
+        const deleted = await tx
+          .delete(userManagers)
+          .where(
+            and(
+              inArray(userManagers.userId, targetUserIds),
+              inArray(userManagers.managerId, uniqueManagerIds),
+            ),
+          )
+          .returning({ userId: userManagers.userId });
+        const touchedUsers = new Set(deleted.map((r) => r.userId));
+        if (touchedUsers.size > 0) {
+          await tx
+            .update(users)
+            .set({ updatedAt: new Date() })
+            .where(inArray(users.id, [...touchedUsers]));
+        }
+        return touchedUsers.size;
+      }
+
+      // mode === 'replace'
+      await tx.delete(userManagers).where(inArray(userManagers.userId, targetUserIds));
+      const edges: Array<{ userId: string; managerId: string }> = [];
+      for (const uid of targetUserIds) {
+        for (const mid of uniqueManagerIds) {
+          if (uid !== mid) {
+            edges.push({ userId: uid, managerId: mid });
+          }
+        }
+      }
+      if (edges.length > 0) {
+        await tx.insert(userManagers).values(edges).onConflictDoNothing();
+      }
+      await tx
+        .update(users)
+        .set({ updatedAt: new Date() })
+        .where(inArray(users.id, targetUserIds));
+      return targetUserIds.length;
+    });
 
     return reply.send({
-      updatedCount: updatedRows.length,
-      managerId: parsed.data.managerId,
-      managerName: mgrCheck.managerName,
+      updatedCount,
+      mode,
+      managers: validatedManagers,
     });
   });
 
@@ -338,8 +415,6 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
     const nextBackground =
       parsed.data.background !== undefined ? parsed.data.background.trim() : target.background;
     const nextApprovalStatus = parsed.data.approvalStatus ?? target.approvalStatus;
-    const nextManagerId =
-      parsed.data.managerId !== undefined ? parsed.data.managerId : target.managerId;
     const nextIsActive =
       parsed.data.isActive !== undefined
         ? parsed.data.isActive
@@ -349,20 +424,13 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
             ? false
             : target.isActive;
 
-    let managerName: string | null = null;
-    if (parsed.data.managerId !== undefined) {
-      const mgrCheck = await validateManagerCandidate(db, parsed.data.managerId, userId);
+    let nextManagers: ManagerRef[] | null = null;
+    if (parsed.data.managerIds !== undefined) {
+      const mgrCheck = await validateManagerCandidates(db, parsed.data.managerIds, userId);
       if (!mgrCheck.ok) {
         return reply.code(400).send({ error: mgrCheck.error });
       }
-      managerName = mgrCheck.managerName;
-    } else if (nextManagerId) {
-      const [mgr] = await db
-        .select({ name: users.name })
-        .from(users)
-        .where(eq(users.id, nextManagerId))
-        .limit(1);
-      managerName = mgr?.name ?? null;
+      nextManagers = mgrCheck.managers;
     }
 
     const updatedRoles = await db.transaction(async (tx) => {
@@ -371,7 +439,7 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
         parsed.data.background !== undefined ||
         parsed.data.isActive !== undefined ||
         parsed.data.approvalStatus !== undefined ||
-        parsed.data.managerId !== undefined
+        parsed.data.managerIds !== undefined
       ) {
         await tx
           .update(users)
@@ -380,10 +448,19 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
             background: nextBackground,
             isActive: nextIsActive,
             approvalStatus: nextApprovalStatus,
-            managerId: nextManagerId,
             updatedAt: new Date(),
           })
           .where(eq(users.id, userId));
+      }
+
+      if (nextManagers !== null) {
+        await tx.delete(userManagers).where(eq(userManagers.userId, userId));
+        if (nextManagers.length > 0) {
+          await tx
+            .insert(userManagers)
+            .values(nextManagers.map((m) => ({ userId, managerId: m.id })))
+            .onConflictDoNothing();
+        }
       }
 
       if (parsed.data.roles !== undefined) {
@@ -400,6 +477,17 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
       return existingRoles.map((r) => r.role);
     });
 
+    const resolvedManagers =
+      nextManagers ??
+      (
+        await db
+          .select({ id: users.id, name: users.name })
+          .from(userManagers)
+          .innerJoin(users, eq(userManagers.managerId, users.id))
+          .where(eq(userManagers.userId, userId))
+          .orderBy(asc(users.name))
+      );
+
     return reply.send({
       user: {
         id: target.id,
@@ -408,8 +496,7 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
         background: nextBackground,
         isActive: nextIsActive,
         approvalStatus: nextApprovalStatus,
-        managerId: nextManagerId,
-        managerName,
+        managers: resolvedManagers,
         roles: updatedRoles,
         createdAt: target.createdAt,
       },
@@ -433,12 +520,25 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
       return reply.code(404).send({ error: 'User not found' });
     }
 
+    let nextManagers: ManagerRef[] | null = null;
+    if (parsed.data.managerIds !== undefined) {
+      const mgrCheck = await validateManagerCandidates(db, parsed.data.managerIds, userId);
+      if (!mgrCheck.ok) {
+        return reply.code(400).send({ error: mgrCheck.error });
+      }
+      nextManagers = mgrCheck.managers;
+    }
+
     const nextBackground =
       parsed.data.background !== undefined ? parsed.data.background.trim() : target.background;
     const nextIsActive = parsed.data.isActive ?? target.isActive;
     const uniqueRoles = [...new Set(parsed.data.roles)];
     await db.transaction(async (tx) => {
-      if (parsed.data.isActive !== undefined || parsed.data.background !== undefined) {
+      if (
+        parsed.data.isActive !== undefined ||
+        parsed.data.background !== undefined ||
+        parsed.data.managerIds !== undefined
+      ) {
         await tx
           .update(users)
           .set({
@@ -448,9 +548,29 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
           })
           .where(eq(users.id, userId));
       }
+      if (nextManagers !== null) {
+        await tx.delete(userManagers).where(eq(userManagers.userId, userId));
+        if (nextManagers.length > 0) {
+          await tx
+            .insert(userManagers)
+            .values(nextManagers.map((m) => ({ userId, managerId: m.id })))
+            .onConflictDoNothing();
+        }
+      }
       await tx.delete(userRoles).where(eq(userRoles.userId, userId));
       await tx.insert(userRoles).values(uniqueRoles.map((role) => ({ userId, role })));
     });
+
+    const resolvedManagers =
+      nextManagers ??
+      (
+        await db
+          .select({ id: users.id, name: users.name })
+          .from(userManagers)
+          .innerJoin(users, eq(userManagers.managerId, users.id))
+          .where(eq(userManagers.userId, userId))
+          .orderBy(asc(users.name))
+      );
 
     return reply.send({
       user: {
@@ -460,6 +580,7 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
         background: nextBackground,
         isActive: nextIsActive,
         approvalStatus: target.approvalStatus,
+        managers: resolvedManagers,
         roles: uniqueRoles,
       },
     });
@@ -470,14 +591,28 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
     const caller = requireAnyRole(request, reply, ['admin']);
     if (!caller) return;
 
-    const [rows, allUsers] = await Promise.all([
+    const [rows, allInviteManagers, allUsers] = await Promise.all([
       db.select().from(registrationInvites).orderBy(desc(registrationInvites.createdAt)),
+      db
+        .select({
+          inviteId: registrationInviteManagers.inviteId,
+          managerId: registrationInviteManagers.managerId,
+        })
+        .from(registrationInviteManagers),
       db.select({ id: users.id, name: users.name }).from(users),
     ]);
-    const managerNameById = new Map(allUsers.map((u) => [u.id, u.name]));
+    const userNameById = new Map(allUsers.map((u) => [u.id, u.name]));
+    const managerIdsByInvite = new Map<string, string[]>();
+    for (const edge of allInviteManagers) {
+      const list = managerIdsByInvite.get(edge.inviteId) ?? [];
+      list.push(edge.managerId);
+      managerIdsByInvite.set(edge.inviteId, list);
+    }
 
     return reply.send({
-      invites: rows.map((row) => serializeInvite(row, managerNameById)),
+      invites: rows.map((row) =>
+        serializeInvite(row, resolveManagerRefs(managerIdsByInvite.get(row.id) ?? [], userNameById)),
+      ),
     });
   });
 
@@ -492,7 +627,7 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
         .send({ error: 'Invalid invite payload', details: parsed.error.flatten() });
     }
 
-    const mgrCheck = await validateManagerCandidate(db, parsed.data.managerId ?? null);
+    const mgrCheck = await validateManagerCandidates(db, parsed.data.managerIds);
     if (!mgrCheck.ok) {
       return reply.code(400).send({ error: mgrCheck.error });
     }
@@ -507,7 +642,6 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
         ? new Date(Date.now() + parsed.data.expiresInHours * 60 * 60 * 1000)
         : null;
     const createdBy = caller.isServiceToken ? null : caller.id;
-    const inviteManagerId = parsed.data.managerId ?? null;
 
     const created = await db.transaction(async (tx) => {
       const insertedRows: Array<typeof registrationInvites.$inferSelect> = [];
@@ -524,7 +658,6 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
             usedCount: 0,
             requireApproval,
             allowedEmailDomains: uniqueDomains,
-            managerId: inviteManagerId,
             expiresAt,
             createdBy,
           })
@@ -533,16 +666,22 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
           insertedRows.push(row);
         }
       }
+
+      if (mgrCheck.managers.length > 0 && insertedRows.length > 0) {
+        const edges: Array<{ inviteId: string; managerId: string }> = [];
+        for (const inv of insertedRows) {
+          for (const mgr of mgrCheck.managers) {
+            edges.push({ inviteId: inv.id, managerId: mgr.id });
+          }
+        }
+        await tx.insert(registrationInviteManagers).values(edges).onConflictDoNothing();
+      }
+
       return insertedRows;
     });
 
-    const managerNameById = new Map<string, string>();
-    if (inviteManagerId && mgrCheck.managerName) {
-      managerNameById.set(inviteManagerId, mgrCheck.managerName);
-    }
-
     return reply.code(201).send({
-      invites: created.map((row) => serializeInvite(row, managerNameById)),
+      invites: created.map((row) => serializeInvite(row, mgrCheck.managers)),
     });
   });
 
@@ -560,6 +699,13 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
       return reply.code(404).send({ error: 'Invite not found' });
     }
 
-    return reply.send({ invite: serializeInvite(updated) });
+    const inviteManagers = await db
+      .select({ id: users.id, name: users.name })
+      .from(registrationInviteManagers)
+      .innerJoin(users, eq(registrationInviteManagers.managerId, users.id))
+      .where(eq(registrationInviteManagers.inviteId, updated.id))
+      .orderBy(asc(users.name));
+
+    return reply.send({ invite: serializeInvite(updated, inviteManagers) });
   });
 }

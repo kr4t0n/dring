@@ -82,9 +82,6 @@ export const users = pgTable(
     inviteId: uuid('invite_id').references((): AnyPgColumn => registrationInvites.id, {
       onDelete: 'set null',
     }),
-    managerId: uuid('manager_id').references((): AnyPgColumn => users.id, {
-      onDelete: 'set null',
-    }),
     registeredIp: text('registered_ip'),
     registeredDeviceId: text('registered_device_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -93,7 +90,6 @@ export const users = pgTable(
   (t) => [
     uniqueIndex('users_email_unique').on(t.email),
     uniqueIndex('users_canonical_email_unique').on(t.canonicalEmail),
-    index('users_manager_id_idx').on(t.managerId),
   ],
 );
 
@@ -108,9 +104,6 @@ export const registrationInvites = pgTable(
     usedCount: integer('used_count').notNull().default(0),
     requireApproval: boolean('require_approval').notNull().default(true),
     allowedEmailDomains: jsonb('allowed_email_domains').$type<string[]>().notNull().default([]),
-    managerId: uuid('manager_id').references((): AnyPgColumn => users.id, {
-      onDelete: 'set null',
-    }),
     expiresAt: timestamp('expires_at', { withTimezone: true }),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
     createdBy: uuid('created_by').references((): AnyPgColumn => users.id, {
@@ -138,6 +131,41 @@ export const userRoles = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.role] })],
+);
+
+export const userManagers = pgTable(
+  'user_managers',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    managerId: uuid('manager_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.managerId] }),
+    index('user_managers_manager_id_idx').on(t.managerId),
+    check('user_managers_no_self', sql`${t.userId} <> ${t.managerId}`),
+  ],
+);
+
+export const registrationInviteManagers = pgTable(
+  'registration_invite_managers',
+  {
+    inviteId: uuid('invite_id')
+      .notNull()
+      .references(() => registrationInvites.id, { onDelete: 'cascade' }),
+    managerId: uuid('manager_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.inviteId, t.managerId] }),
+    index('registration_invite_managers_manager_id_idx').on(t.managerId),
+  ],
 );
 
 export const models = pgTable(

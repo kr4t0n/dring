@@ -8,10 +8,12 @@ import {
   registrationInvites,
   ticketItems,
   tickets,
+  userManagers,
   userRoles,
   users,
 } from '../db/schema.js';
 import { requireAnyRole } from '../plugins/auth.js';
+import { resolveManagerRefs } from '../services/manager-access.js';
 import { buildManagerOverview } from '../services/manager-stats.js';
 
 export function registerManagerRoutes(app: FastifyInstance, db: DbClient): void {
@@ -28,8 +30,8 @@ export function registerManagerRoutes(app: FastifyInstance, db: DbClient): void 
     // Non-admin managers are strictly scoped to their own managed annotators.
     const selectedManagerId = isAdmin ? (parsed.data.managerId ?? null) : caller.id;
 
-    // Fetch managers list (for admin switcher + manager name resolution)
-    const [managerRoleRows, allUsers, allInvites] = await Promise.all([
+    // Fetch managers list, users, user-manager edges, and invites
+    const [managerRoleRows, allUsers, allUserManagers, allInvites] = await Promise.all([
       db
         .select({ userId: userRoles.userId, role: userRoles.role })
         .from(userRoles)
@@ -41,58 +43,75 @@ export function registerManagerRoutes(app: FastifyInstance, db: DbClient): void 
           email: users.email,
           background: users.background,
           inviteId: users.inviteId,
-          managerId: users.managerId,
           isActive: users.isActive,
           approvalStatus: users.approvalStatus,
         })
         .from(users)
         .orderBy(asc(users.name)),
       db
+        .select({ userId: userManagers.userId, managerId: userManagers.managerId })
+        .from(userManagers),
+      db
         .select({ id: registrationInvites.id, label: registrationInvites.label })
         .from(registrationInvites),
     ]);
 
     const userById = new Map(allUsers.map((u) => [u.id, u]));
+    const userNameById = new Map(allUsers.map((u) => [u.id, u.name]));
     const inviteLabelById = new Map(allInvites.map((inv) => [inv.id, inv.label]));
 
-    const managerCandidateIds = new Set(managerRoleRows.map((r) => r.userId));
-    const annotatorCountByManager = new Map<string, number>();
-    for (const u of allUsers) {
-      if (u.managerId && u.approvalStatus === 'approved') {
-        annotatorCountByManager.set(u.managerId, (annotatorCountByManager.get(u.managerId) ?? 0) + 1);
+    const managerIdsByUser = new Map<string, Set<string>>();
+    const annotatorIdsByManager = new Map<string, Set<string>>();
+    for (const edge of allUserManagers) {
+      const targetUser = userById.get(edge.userId);
+      if (!targetUser) continue;
+
+      const userMgrs = managerIdsByUser.get(edge.userId) ?? new Set<string>();
+      userMgrs.add(edge.managerId);
+      managerIdsByUser.set(edge.userId, userMgrs);
+
+      if (targetUser.approvalStatus === 'approved') {
+        const managedSet = annotatorIdsByManager.get(edge.managerId) ?? new Set<string>();
+        managedSet.add(edge.userId);
+        annotatorIdsByManager.set(edge.managerId, managedSet);
       }
     }
+
+    const managerCandidateIds = new Set(managerRoleRows.map((r) => r.userId));
 
     const managersList = isAdmin
       ? allUsers
           .filter(
             (u) =>
               u.approvalStatus === 'approved' &&
-              (managerCandidateIds.has(u.id) || (annotatorCountByManager.get(u.id) ?? 0) > 0),
+              (managerCandidateIds.has(u.id) || (annotatorIdsByManager.get(u.id)?.size ?? 0) > 0),
           )
           .map((u) => ({
             id: u.id,
             name: u.name,
             email: u.email,
-            annotatorCount: annotatorCountByManager.get(u.id) ?? 0,
+            annotatorCount: annotatorIdsByManager.get(u.id)?.size ?? 0,
           }))
       : [
           {
             id: caller.id,
             name: caller.name,
             email: caller.email,
-            annotatorCount: annotatorCountByManager.get(caller.id) ?? 0,
+            annotatorCount: annotatorIdsByManager.get(caller.id)?.size ?? 0,
           },
         ];
 
+    // Deduplicated by user.id even when an annotator reports to multiple managers,
+    // ensuring Admin's "All Managers" summary never double-counts shared annotators.
     const managedAnnotators = allUsers
       .filter((u) => {
         if (u.approvalStatus !== 'approved') return false;
+        const mgrs = managerIdsByUser.get(u.id);
+        if (!mgrs || mgrs.size === 0) return false;
         if (selectedManagerId) {
-          return u.managerId === selectedManagerId;
+          return mgrs.has(selectedManagerId);
         }
-        // Admin viewing all managed annotators across all managers
-        return u.managerId !== null;
+        return true;
       })
       .map((u) => ({
         id: u.id,
@@ -100,8 +119,7 @@ export function registerManagerRoutes(app: FastifyInstance, db: DbClient): void 
         email: u.email,
         background: u.background,
         inviteLabel: u.inviteId ? (inviteLabelById.get(u.inviteId) ?? null) : null,
-        managerId: u.managerId,
-        managerName: u.managerId ? (userById.get(u.managerId)?.name ?? null) : null,
+        managers: resolveManagerRefs(managerIdsByUser.get(u.id) ?? [], userNameById),
         isActive: u.isActive,
       }));
 

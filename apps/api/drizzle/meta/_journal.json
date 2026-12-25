@@ -43,6 +43,13 @@
       "when": 1798189876979,
       "tag": "0005_smooth_jubilee",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798194805856,
+      "tag": "0006_superb_inhumans",
+      "breakpoints": true
     }
   ]
 }

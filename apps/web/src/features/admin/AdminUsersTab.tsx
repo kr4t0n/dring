@@ -1,4 +1,4 @@
-import type { InviteRole, UserRole } from '@dring/shared';
+import type { BulkManagerMode, InviteRole, UserRole } from '@dring/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Copy, Link2, ShieldAlert, UserPlus, X } from 'lucide-react';
 import { useState } from 'react';
@@ -35,6 +35,86 @@ const INVITE_ROLES: InviteRole[] = ['annotator', 'reviewer', 'viewer'];
 
 type ExpiryOption = '24' | '168' | '720' | 'never';
 
+interface ManagerPickerProps {
+  label: string;
+  placeholder: string;
+  emptyText: string;
+  hint?: string;
+  selectedIds: string[];
+  candidates: AdminUserDto[];
+  disabled?: boolean;
+  onChange: (nextIds: string[]) => void;
+}
+
+function ManagerPicker({
+  label,
+  placeholder,
+  emptyText,
+  hint,
+  selectedIds,
+  candidates,
+  disabled,
+  onChange,
+}: ManagerPickerProps) {
+  const candidateById = new Map(candidates.map((c) => [c.id, c]));
+  const remaining = candidates.filter((c) => !selectedIds.includes(c.id));
+
+  return (
+    <div className="space-y-1.5">
+      <p className="text-[9.5px] font-medium uppercase tracking-[0.08em] text-muted">{label}</p>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {selectedIds.length === 0 ? (
+          <span className="text-[11px] italic text-muted">{emptyText}</span>
+        ) : (
+          selectedIds.map((id) => {
+            const candidate = candidateById.get(id);
+            const displayName = candidate ? candidate.name : id.slice(0, 8);
+            return (
+              <Badge key={id} variant="outline">
+                <span className="inline-flex items-center gap-1">
+                  <span>{displayName}</span>
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    aria-label={displayName}
+                    onClick={() => onChange(selectedIds.filter((curr) => curr !== id))}
+                    className="inline-flex cursor-pointer items-center border-0 bg-transparent p-0 text-muted hover:text-ink"
+                  >
+                    <X className="h-2.5 w-2.5" />
+                  </button>
+                </span>
+              </Badge>
+            );
+          })
+        )}
+
+        {remaining.length > 0 && (
+          <select
+            aria-label={label}
+            className="nx-select nx-select--auto max-w-[220px] text-[11px]"
+            value=""
+            disabled={disabled}
+            onChange={(e) => {
+              const chosen = e.target.value;
+              if (chosen && !selectedIds.includes(chosen)) {
+                onChange([...selectedIds, chosen]);
+              }
+            }}
+          >
+            <option value="">{placeholder}</option>
+            {remaining.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name} ({m.email})
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+      {hint && <p className="text-[10.5px] text-muted">{hint}</p>}
+    </div>
+  );
+}
+
 export function AdminUsersTab() {
   const queryClient = useQueryClient();
   const { t, tRole, formatDateTime } = useI18n();
@@ -45,7 +125,7 @@ export function AdminUsersTab() {
   const [newPassword, setNewPassword] = useState('');
   const [newBackground, setNewBackground] = useState('');
   const [newRoles, setNewRoles] = useState<UserRole[]>(['annotator']);
-  const [newManagerId, setNewManagerId] = useState('');
+  const [newManagerIds, setNewManagerIds] = useState<string[]>([]);
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
   const [editingBackground, setEditingBackground] = useState('');
 
@@ -58,12 +138,13 @@ export function AdminUsersTab() {
   const [inviteRequireApproval, setInviteRequireApproval] = useState(true);
   const [inviteDomains, setInviteDomains] = useState('');
   const [inviteRoles, setInviteRoles] = useState<InviteRole[]>(['annotator']);
-  const [inviteManagerId, setInviteManagerId] = useState('');
+  const [inviteManagerIds, setInviteManagerIds] = useState<string[]>([]);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
   // Bulk manager assignment state
   const [bulkInviteId, setBulkInviteId] = useState('');
-  const [bulkManagerId, setBulkManagerId] = useState('');
+  const [bulkManagerMode, setBulkManagerMode] = useState<BulkManagerMode>('add');
+  const [bulkManagerIds, setBulkManagerIds] = useState<string[]>([]);
 
   const [feedback, setFeedback] = useState<{ kind: 'note' | 'important'; text: string } | null>(
     null,
@@ -89,7 +170,7 @@ export function AdminUsersTab() {
           password: newPassword,
           background: newBackground.trim(),
           roles: newRoles,
-          managerId: newManagerId || null,
+          managerIds: newManagerIds,
         }),
       }),
     onSuccess: (res) => {
@@ -102,7 +183,7 @@ export function AdminUsersTab() {
       setNewPassword('');
       setNewBackground('');
       setNewRoles(['annotator']);
-      setNewManagerId('');
+      setNewManagerIds([]);
       void queryClient.invalidateQueries({ queryKey: ['admin-users'] });
     },
     onError: (err) => {
@@ -119,17 +200,17 @@ export function AdminUsersTab() {
       roles,
       isActive,
       background,
-      managerId,
+      managerIds,
     }: {
       id: string;
       roles?: UserRole[];
       isActive?: boolean;
       background?: string;
-      managerId?: string | null;
+      managerIds?: string[];
     }) =>
       apiRequest<{ user: AdminUserDto }>(`/api/admin/users/${id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ roles, isActive, background, managerId }),
+        body: JSON.stringify({ roles, isActive, background, managerIds }),
       }),
     onSuccess: () => {
       setFeedback({ kind: 'note', text: t('adminUsers.updatedUser') });
@@ -151,7 +232,8 @@ export function AdminUsersTab() {
         method: 'POST',
         body: JSON.stringify({
           inviteId: bulkInviteId,
-          managerId: bulkManagerId || null,
+          mode: bulkManagerMode,
+          managerIds: bulkManagerIds,
         }),
       }),
     onSuccess: (res) => {
@@ -241,7 +323,7 @@ export function AdminUsersTab() {
           requireApproval: inviteRequireApproval,
           allowedEmailDomains,
           expiresInHours,
-          managerId: inviteManagerId || null,
+          managerIds: inviteManagerIds,
         }),
       });
     },
@@ -255,7 +337,7 @@ export function AdminUsersTab() {
       });
       setInviteLabel('');
       setInviteDomains('');
-      setInviteManagerId('');
+      setInviteManagerIds([]);
       if (inviteMode === 'single_use') {
         setInviteCount('1');
       }
@@ -581,18 +663,15 @@ export function AdminUsersTab() {
               onChange={(e) => setInviteDomains(e.target.value)}
             />
 
-            <Select
+            <ManagerPicker
               label={t('adminUsers.inviteManagerLabel')}
-              value={inviteManagerId}
-              onChange={(e) => setInviteManagerId(e.target.value)}
-            >
-              <option value="">{t('adminUsers.noManager')}</option>
-              {managerCandidates.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name} ({m.email})
-                </option>
-              ))}
-            </Select>
+              placeholder={t('adminUsers.addManagerPlaceholder')}
+              emptyText={t('adminUsers.noManager')}
+              selectedIds={inviteManagerIds}
+              candidates={managerCandidates}
+              disabled={createInviteMutation.isPending}
+              onChange={setInviteManagerIds}
+            />
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-4">
@@ -656,9 +735,11 @@ export function AdminUsersTab() {
                               {inv.allowedEmailDomains.join(', ')}
                             </p>
                           )}
-                          {inv.managerName && (
+                          {inv.managers.length > 0 && (
                             <p className="text-[10px] text-muted">
-                              {t('adminUsers.inviteManagerNote', { name: inv.managerName })}
+                              {t('adminUsers.inviteManagerNote', {
+                                names: inv.managers.map((m) => m.name).join(', '),
+                              })}
                             </p>
                           )}
                         </div>
@@ -778,18 +859,15 @@ export function AdminUsersTab() {
               />
             </div>
 
-            <Select
+            <ManagerPicker
               label={t('adminUsers.managerLabel')}
-              value={newManagerId}
-              onChange={(e) => setNewManagerId(e.target.value)}
-            >
-              <option value="">{t('adminUsers.noManager')}</option>
-              {managerCandidates.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name} ({m.email})
-                </option>
-              ))}
-            </Select>
+              placeholder={t('adminUsers.addManagerPlaceholder')}
+              emptyText={t('adminUsers.noManager')}
+              selectedIds={newManagerIds}
+              candidates={managerCandidates}
+              disabled={createUserMutation.isPending}
+              onChange={setNewManagerIds}
+            />
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-4">
@@ -835,7 +913,7 @@ export function AdminUsersTab() {
               <p className="mb-3 text-[9.5px] font-bold uppercase tracking-[0.12em] text-muted">
                 {t('adminUsers.bulkManagerTitle')}
               </p>
-              <div className="flex flex-wrap items-end gap-3">
+              <div className="flex flex-wrap items-end gap-4">
                 <Select
                   label={t('adminUsers.bulkManagerInviteLabel')}
                   value={bulkInviteId}
@@ -850,23 +928,61 @@ export function AdminUsersTab() {
                   ))}
                 </Select>
 
-                <Select
+                <div className="space-y-1.5">
+                  <p className="text-[9.5px] font-medium uppercase tracking-[0.08em] text-muted">
+                    {t('adminUsers.bulkManagerModeLabel')}
+                  </p>
+                  <div
+                    role="group"
+                    aria-label={t('adminUsers.bulkManagerModeLabel')}
+                    className="inline-flex items-center rounded-pill border border-grid p-0.5"
+                  >
+                    {(
+                      [
+                        ['add', t('adminUsers.bulkManagerModeAdd')],
+                        ['remove', t('adminUsers.bulkManagerModeRemove')],
+                        ['replace', t('adminUsers.bulkManagerModeReplace')],
+                      ] as const
+                    ).map(([mode, label]) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => setBulkManagerMode(mode)}
+                        className={[
+                          'rounded-pill px-3 py-1 text-[11px] font-semibold transition-colors duration-control',
+                          bulkManagerMode === mode
+                            ? 'bg-ink text-paper'
+                            : 'text-muted hover:text-ink',
+                        ].join(' ')}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <ManagerPicker
                   label={t('adminUsers.bulkManagerTargetLabel')}
-                  value={bulkManagerId}
-                  autoWidth
-                  onChange={(e) => setBulkManagerId(e.target.value)}
-                >
-                  <option value="">{t('adminUsers.noManager')}</option>
-                  {managerCandidates.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name} ({m.email})
-                    </option>
-                  ))}
-                </Select>
+                  placeholder={t('adminUsers.addManagerPlaceholder')}
+                  emptyText={t('adminUsers.noManager')}
+                  hint={
+                    bulkManagerMode === 'replace' && bulkManagerIds.length === 0
+                      ? t('adminUsers.bulkManagerReplaceClearHint')
+                      : undefined
+                  }
+                  selectedIds={bulkManagerIds}
+                  candidates={managerCandidates}
+                  disabled={bulkAssignManagerMutation.isPending}
+                  onChange={setBulkManagerIds}
+                />
 
                 <Button
                   variant="outline"
-                  disabled={!bulkInviteId || bulkAssignManagerMutation.isPending}
+                  disabled={
+                    !bulkInviteId ||
+                    (bulkManagerMode !== 'replace' && bulkManagerIds.length === 0) ||
+                    bulkAssignManagerMutation.isPending
+                  }
                   onClick={() => bulkAssignManagerMutation.mutate()}
                 >
                   {bulkAssignManagerMutation.isPending
@@ -988,27 +1104,71 @@ export function AdminUsersTab() {
                       </div>
                     </TableCell>
                     <TableCell>
-                      <select
-                        aria-label={t('adminUsers.assignManagerAria', { name: u.name })}
-                        className="nx-select nx-select--auto max-w-[180px] text-[11px]"
-                        value={u.managerId ?? ''}
-                        disabled={updateUserMutation.isPending}
-                        onChange={(e) =>
-                          updateUserMutation.mutate({
-                            id: u.id,
-                            managerId: e.target.value || null,
-                          })
-                        }
-                      >
-                        <option value="">{t('adminUsers.noManager')}</option>
-                        {managerCandidates
-                          .filter((m) => m.id !== u.id)
-                          .map((m) => (
-                            <option key={m.id} value={m.id}>
-                              {m.name}
-                            </option>
-                          ))}
-                      </select>
+                      <div className="flex max-w-[240px] flex-wrap items-center gap-1.5">
+                        {u.managers.map((mgr) => (
+                          <Badge key={mgr.id} variant="outline">
+                            <span className="inline-flex items-center gap-1">
+                              <span>{mgr.name}</span>
+                              <button
+                                type="button"
+                                disabled={updateUserMutation.isPending}
+                                aria-label={t('adminUsers.removeManagerAria', {
+                                  manager: mgr.name,
+                                  name: u.name,
+                                })}
+                                onClick={() =>
+                                  updateUserMutation.mutate({
+                                    id: u.id,
+                                    managerIds: u.managers
+                                      .filter((curr) => curr.id !== mgr.id)
+                                      .map((curr) => curr.id),
+                                  })
+                                }
+                                className="inline-flex cursor-pointer items-center border-0 bg-transparent p-0 text-muted hover:text-ink"
+                              >
+                                <X className="h-2.5 w-2.5" />
+                              </button>
+                            </span>
+                          </Badge>
+                        ))}
+
+                        {managerCandidates.some(
+                          (m) =>
+                            m.id !== u.id && !u.managers.some((assigned) => assigned.id === m.id),
+                        ) ? (
+                          <select
+                            aria-label={t('adminUsers.assignManagerAria', { name: u.name })}
+                            className="nx-select nx-select--auto max-w-[155px] text-[11px]"
+                            value=""
+                            disabled={updateUserMutation.isPending}
+                            onChange={(e) => {
+                              const nextId = e.target.value;
+                              if (!nextId) return;
+                              updateUserMutation.mutate({
+                                id: u.id,
+                                managerIds: [...u.managers.map((m) => m.id), nextId],
+                              });
+                            }}
+                          >
+                            <option value="">{t('adminUsers.addManagerPlaceholder')}</option>
+                            {managerCandidates
+                              .filter(
+                                (m) =>
+                                  m.id !== u.id &&
+                                  !u.managers.some((assigned) => assigned.id === m.id),
+                              )
+                              .map((m) => (
+                                <option key={m.id} value={m.id}>
+                                  {m.name}
+                                </option>
+                              ))}
+                          </select>
+                        ) : u.managers.length === 0 ? (
+                          <span className="text-[11px] italic text-muted">
+                            {t('adminUsers.noManager')}
+                          </span>
+                        ) : null}
+                      </div>
                     </TableCell>
                     <TableCell numeric>
                       {u.approvalStatus === 'pending' ? (

@@ -17,8 +17,7 @@ describe('buildManagerOverview', () => {
           email: 'alice@example.com',
           background: 'Tech',
           inviteLabel: 'recruit batch Q1',
-          managerId: 'mgr-1',
-          managerName: 'Hebin',
+          managers: [{ id: 'mgr-1', name: 'Hebin' }],
           isActive: true,
         },
         {
@@ -27,8 +26,10 @@ describe('buildManagerOverview', () => {
           email: 'bob@example.com',
           background: 'Finance',
           inviteLabel: 'recruit batch Q1',
-          managerId: 'mgr-1',
-          managerName: 'Hebin',
+          managers: [
+            { id: 'mgr-1', name: 'Hebin' },
+            { id: 'mgr-2', name: 'Director' },
+          ],
           isActive: true,
         },
       ],

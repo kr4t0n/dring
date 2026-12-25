@@ -210,20 +210,39 @@ describe('contracts validation', () => {
 
     expect(
       BulkAssignManagerRequestSchema.safeParse({
-        managerId: '11111111-1111-4111-8111-111111111111',
+        managerIds: ['11111111-1111-4111-8111-111111111111'],
       }).success,
     ).toBe(false);
 
     expect(
       BulkAssignManagerRequestSchema.safeParse({
-        managerId: '11111111-1111-4111-8111-111111111111',
+        mode: 'add',
+        managerIds: [],
+        inviteId: '22222222-2222-4222-8222-222222222222',
+      }).success,
+    ).toBe(false);
+
+    expect(
+      BulkAssignManagerRequestSchema.safeParse({
+        mode: 'replace',
+        managerIds: [],
+        inviteId: '22222222-2222-4222-8222-222222222222',
+      }).success,
+    ).toBe(true);
+
+    expect(
+      BulkAssignManagerRequestSchema.safeParse({
+        managerIds: [
+          '11111111-1111-4111-8111-111111111111',
+          '33333333-3333-4333-8333-333333333333',
+        ],
         inviteId: '22222222-2222-4222-8222-222222222222',
       }).success,
     ).toBe(true);
 
     expect(
       UpdateUserRequestSchema.safeParse({
-        managerId: null,
+        managerIds: [],
       }).success,
     ).toBe(true);
   });

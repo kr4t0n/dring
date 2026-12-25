@@ -8,7 +8,14 @@ import { and, asc, eq, gt, isNull, or, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { AppConfig } from '../config.js';
 import type { DbClient } from '../db/index.js';
-import { registrationInvites, tasks, userRoles, users } from '../db/schema.js';
+import {
+  registrationInviteManagers,
+  registrationInvites,
+  tasks,
+  userManagers,
+  userRoles,
+  users,
+} from '../db/schema.js';
 import { requireAuth } from '../plugins/auth.js';
 import { hashPassword, verifyPassword } from '../services/password.js';
 import {
@@ -378,7 +385,6 @@ export function registerAuthRoutes(
             isActive: !claimedInvite.requireApproval,
             approvalStatus,
             inviteId: claimedInvite.id,
-            managerId: claimedInvite.managerId ?? null,
             registeredIp: request.ip ? request.ip.slice(0, 128) : null,
             registeredDeviceId: parsed.data.deviceId ?? null,
           })
@@ -391,6 +397,21 @@ export function registerAuthRoutes(
         await tx
           .insert(userRoles)
           .values(grantedRoles.map((role) => ({ userId: inserted.id, role })));
+
+        const inviteManagers = await tx
+          .select({ managerId: registrationInviteManagers.managerId })
+          .from(registrationInviteManagers)
+          .where(eq(registrationInviteManagers.inviteId, claimedInvite.id));
+
+        const inheritedManagerIds = inviteManagers
+          .map((row) => row.managerId)
+          .filter((mgrId) => mgrId !== inserted.id);
+        if (inheritedManagerIds.length > 0) {
+          await tx
+            .insert(userManagers)
+            .values(inheritedManagerIds.map((managerId) => ({ userId: inserted.id, managerId })))
+            .onConflictDoNothing();
+        }
 
         return {
           status: approvalStatus,

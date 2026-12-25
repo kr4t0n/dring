@@ -17,9 +17,9 @@ import {
   ticketItems,
   ticketReviews,
   tickets,
-  users,
 } from '../db/schema.js';
 import { requireAnyRole } from '../plugins/auth.js';
+import { isUserManagedBy } from '../services/manager-access.js';
 import type { S3Service } from '../services/s3.js';
 import { signPreviewManifest } from './artifacts.js';
 import { checkAnnotatorOverlapConflict } from './matches.js';
@@ -359,12 +359,7 @@ export function registerTicketRoutes(
 
     let isManagedAnnotator = false;
     if (caller.roles.includes('manager') && workspace.ticket.annotatorId && !caller.isServiceToken) {
-      const [ann] = await db
-        .select({ managerId: users.managerId })
-        .from(users)
-        .where(eq(users.id, workspace.ticket.annotatorId))
-        .limit(1);
-      isManagedAnnotator = Boolean(ann?.managerId && ann.managerId === caller.id);
+      isManagedAnnotator = await isUserManagedBy(db, workspace.ticket.annotatorId, caller.id);
     }
 
     if (!isAdmin && !isAssignedAnnotator && !isEligibleReviewer && !isManagedAnnotator) {

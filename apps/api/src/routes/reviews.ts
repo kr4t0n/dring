@@ -16,12 +16,13 @@ import { buildBlindTicketWorkspace } from './tickets.js';
 
 export type ReviewAccessResult =
   | { allowed: true }
-  | { allowed: false; reason: 'self_review' | 'assigned_to_other' };
+  | { allowed: false; reason: 'self_review' | 'assigned_to_other' | 'not_managed' };
 
 export function evaluateReviewerTicketAccess(
   caller: { id: string; roles: readonly AuthUser['roles'][number][]; isServiceToken?: boolean },
   ticket: { annotatorId: string | null; reviewerId: string | null },
   mode: 'inspect' | 'submit',
+  options?: { isManagedAnnotator?: boolean },
 ): ReviewAccessResult {
   const isAdmin = caller.roles.includes('admin');
   const isSelfAnnotation = !caller.isServiceToken && ticket.annotatorId === caller.id;
@@ -30,11 +31,22 @@ export function evaluateReviewerTicketAccess(
     return { allowed: false, reason: 'self_review' };
   }
 
-  if (!isAdmin && ticket.reviewerId !== null && ticket.reviewerId !== caller.id) {
-    return { allowed: false, reason: 'assigned_to_other' };
+  if (isAdmin) {
+    return { allowed: true };
   }
 
-  return { allowed: true };
+  if (caller.roles.includes('manager') && options?.isManagedAnnotator) {
+    return { allowed: true };
+  }
+
+  if (caller.roles.includes('reviewer')) {
+    if (ticket.reviewerId !== null && ticket.reviewerId !== caller.id) {
+      return { allowed: false, reason: 'assigned_to_other' };
+    }
+    return { allowed: true };
+  }
+
+  return { allowed: false, reason: 'not_managed' };
 }
 
 function median(values: number[]): number {
@@ -162,21 +174,12 @@ export function registerReviewRoutes(
   });
 
   app.get<{ Params: { id: string } }>('/api/reviews/tickets/:id', async (request, reply) => {
-    const caller = requireAnyRole(request, reply, ['reviewer', 'admin']);
+    const caller = requireAnyRole(request, reply, ['reviewer', 'manager', 'admin']);
     if (!caller) return;
 
     const workspace = await buildBlindTicketWorkspace(db, s3, request.params.id);
     if (!workspace) {
       return reply.code(404).send({ error: 'Ticket not found' });
-    }
-    const inspectAccess = evaluateReviewerTicketAccess(caller, workspace.ticket, 'inspect');
-    if (!inspectAccess.allowed) {
-      return reply.code(403).send({
-        error:
-          inspectAccess.reason === 'self_review'
-            ? 'Conflict of interest: you cannot review your own ticket'
-            : 'This ticket is assigned to another reviewer.',
-      });
     }
 
     const [annotator] = workspace.ticket.annotatorId
@@ -186,11 +189,38 @@ export function registerReviewRoutes(
             name: users.name,
             email: users.email,
             background: users.background,
+            managerId: users.managerId,
           })
           .from(users)
           .where(eq(users.id, workspace.ticket.annotatorId))
           .limit(1)
       : [];
+
+    const isManagedAnnotator = Boolean(
+      !caller.isServiceToken && annotator?.managerId && annotator.managerId === caller.id,
+    );
+
+    const inspectAccess = evaluateReviewerTicketAccess(caller, workspace.ticket, 'inspect', {
+      isManagedAnnotator,
+    });
+    if (!inspectAccess.allowed) {
+      return reply.code(403).send({
+        error:
+          inspectAccess.reason === 'self_review'
+            ? 'Conflict of interest: you cannot review your own ticket'
+            : inspectAccess.reason === 'not_managed'
+              ? 'You can only inspect tickets belonging to annotators you manage.'
+              : 'This ticket is assigned to another reviewer.',
+      });
+    }
+
+    const submitAccess = evaluateReviewerTicketAccess(caller, workspace.ticket, 'submit', {
+      isManagedAnnotator,
+    });
+    const canSubmitReview =
+      !caller.isServiceToken &&
+      ['submitted', 'in_review'].includes(workspace.ticket.status) &&
+      submitAccess.allowed;
 
     const reviewsHistory = await db
       .select({
@@ -215,7 +245,15 @@ export function registerReviewRoutes(
 
     return reply.send({
       ...workspace,
-      annotator: annotator ?? null,
+      annotator: annotator
+        ? {
+            id: annotator.id,
+            name: annotator.name,
+            email: annotator.email,
+            background: annotator.background,
+          }
+        : null,
+      canSubmitReview,
       reviewStats: {
         medianTimeMs: median(times),
         leftCount,
@@ -227,7 +265,7 @@ export function registerReviewRoutes(
   });
 
   app.post<{ Params: { id: string } }>('/api/reviews/tickets/:id', async (request, reply) => {
-    const caller = requireAnyRole(request, reply, ['reviewer', 'admin']);
+    const caller = requireAnyRole(request, reply, ['reviewer', 'manager', 'admin']);
     if (!caller) return;
     if (caller.isServiceToken) {
       return reply
@@ -250,13 +288,27 @@ export function registerReviewRoutes(
     if (!ticket) {
       return reply.code(404).send({ error: 'Ticket not found' });
     }
-    const submitAccess = evaluateReviewerTicketAccess(caller, ticket, 'submit');
+
+    const [annotator] = ticket.annotatorId
+      ? await db
+          .select({ managerId: users.managerId })
+          .from(users)
+          .where(eq(users.id, ticket.annotatorId))
+          .limit(1)
+      : [];
+    const isManagedAnnotator = Boolean(annotator?.managerId && annotator.managerId === caller.id);
+
+    const submitAccess = evaluateReviewerTicketAccess(caller, ticket, 'submit', {
+      isManagedAnnotator,
+    });
     if (!submitAccess.allowed) {
       return reply.code(403).send({
         error:
           submitAccess.reason === 'self_review'
             ? 'Conflict of interest: a reviewer cannot review their own annotations.'
-            : 'This ticket is assigned to another reviewer.',
+            : submitAccess.reason === 'not_managed'
+              ? 'You can only review tickets belonging to annotators you manage.'
+              : 'This ticket is assigned to another reviewer.',
       });
     }
     if (!['submitted', 'in_review'].includes(ticket.status)) {

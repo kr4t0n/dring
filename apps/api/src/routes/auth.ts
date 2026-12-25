@@ -378,6 +378,7 @@ export function registerAuthRoutes(
             isActive: !claimedInvite.requireApproval,
             approvalStatus,
             inviteId: claimedInvite.id,
+            managerId: claimedInvite.managerId ?? null,
             registeredIp: request.ip ? request.ip.slice(0, 128) : null,
             registeredDeviceId: parsed.data.deviceId ?? null,
           })

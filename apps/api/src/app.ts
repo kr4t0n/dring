@@ -7,6 +7,7 @@ import { registerAdminAnalyticsRoutes } from './routes/admin-analytics.js';
 import { registerArtifactRoutes } from './routes/artifacts.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerBenchmarkRoutes } from './routes/benchmark.js';
+import { registerManagerRoutes } from './routes/manager.js';
 import { registerMatchRoutes } from './routes/matches.js';
 import { registerReviewRoutes } from './routes/reviews.js';
 import { registerTicketRoutes } from './routes/tickets.js';
@@ -55,6 +56,7 @@ export async function buildApp(options?: {
   registerMatchRoutes(app, dbConn.db);
   registerTicketRoutes(app, dbConn.db, s3);
   registerReviewRoutes(app, dbConn.db, s3);
+  registerManagerRoutes(app, dbConn.db);
   registerBenchmarkRoutes(app, dbConn.db);
   registerAdminAnalyticsRoutes(app, dbConn.db);
 

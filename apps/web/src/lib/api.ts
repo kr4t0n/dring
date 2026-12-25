@@ -170,6 +170,7 @@ export interface ReviewQueueTicketDto {
 
 export interface ReviewWorkspaceResponse extends TicketWorkspaceResponse {
   annotator: { id: string; name: string; email: string; background: string } | null;
+  canSubmitReview?: boolean;
   reviewStats: {
     medianTimeMs: number;
     leftCount: number;
@@ -185,6 +186,90 @@ export interface ReviewWorkspaceResponse extends TicketWorkspaceResponse {
     createdAt: string;
     reviewerName: string;
   }>;
+}
+
+export interface ManagerOptionDto {
+  id: string;
+  name: string;
+  email: string;
+  annotatorCount: number;
+}
+
+export interface ManagerMatchOptionDto {
+  id: string;
+  name: string;
+  status: MatchStatus;
+}
+
+export interface ManagerTicketStatusBreakdownDto {
+  total: number;
+  assigned: number;
+  in_progress: number;
+  submitted: number;
+  in_review: number;
+  approved: number;
+  rejected: number;
+  aborted: number;
+}
+
+export interface ManagerAnnotatorStatsDto {
+  id: string;
+  name: string;
+  email: string;
+  background: string;
+  inviteLabel: string | null;
+  managerId: string | null;
+  managerName: string | null;
+  isActive: boolean;
+  questionsAssigned: number;
+  questionsConsumed: number;
+  questionsApproved: number;
+  questionsAborted: number;
+  questionsDraft: number;
+  tickets: ManagerTicketStatusBreakdownDto;
+  medianTimeMs: number;
+  leftRightRatio: { left: number; right: number; other: number };
+  lastSubmittedAt: string | null;
+}
+
+export interface ManagerTicketDto {
+  id: string;
+  matchId: string;
+  matchName: string;
+  sequenceNumber: number;
+  status: TicketStatus;
+  revision: number;
+  annotator: { id: string; name: string; email: string; background: string };
+  reviewer: { id: string; name: string } | null;
+  totalItems: number;
+  answeredItems: number;
+  questionsConsumed: number;
+  medianTimeMs: number;
+  leftRightRatio: { left: number; right: number; other: number };
+  assignedAt: string | null;
+  submittedAt: string | null;
+  reviewedAt: string | null;
+  canSubmitReview: boolean;
+}
+
+export interface ManagerOverviewResponse {
+  selectedManagerId: string | null;
+  managers: ManagerOptionDto[];
+  matches: ManagerMatchOptionDto[];
+  summary: {
+    managedAnnotators: number;
+    activeAnnotators: number;
+    questionsAssigned: number;
+    questionsConsumed: number;
+    questionsApproved: number;
+    questionsAborted: number;
+    questionsDraft: number;
+    ticketCounts: ManagerTicketStatusBreakdownDto;
+    approvalRate: number | null;
+    medianTimeMs: number;
+  };
+  annotators: ManagerAnnotatorStatsDto[];
+  tickets: ManagerTicketDto[];
 }
 
 export interface GalleryArtifactDto {
@@ -307,6 +392,8 @@ export interface AdminUserDto {
   inviteId: string | null;
   inviteLabel: string | null;
   inviteCode: string | null;
+  managerId: string | null;
+  managerName: string | null;
   registeredIp: string | null;
   duplicateSignals: DuplicateSignalDto[];
   roles: UserRole[];
@@ -326,6 +413,8 @@ export interface AdminInviteDto {
   usedCount: number;
   requireApproval: boolean;
   allowedEmailDomains: string[];
+  managerId: string | null;
+  managerName: string | null;
   status: InviteStatus;
   expiresAt: string | null;
   revokedAt: string | null;

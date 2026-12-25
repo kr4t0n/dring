@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BulkAssignManagerRequestSchema,
   CreateInviteRequestSchema,
   CreateUserRequestSchema,
   IngestionManifestSchema,
@@ -199,5 +200,31 @@ describe('contracts validation', () => {
     });
     expect(cohort.roles).toEqual(['annotator']);
     expect(cohort.allowedEmailDomains).toEqual(['example.edu']);
+
+    expect(
+      CreateInviteRequestSchema.safeParse({
+        label: 'Bad Manager Invite',
+        roles: ['manager'],
+      }).success,
+    ).toBe(false);
+
+    expect(
+      BulkAssignManagerRequestSchema.safeParse({
+        managerId: '11111111-1111-4111-8111-111111111111',
+      }).success,
+    ).toBe(false);
+
+    expect(
+      BulkAssignManagerRequestSchema.safeParse({
+        managerId: '11111111-1111-4111-8111-111111111111',
+        inviteId: '22222222-2222-4222-8222-222222222222',
+      }).success,
+    ).toBe(true);
+
+    expect(
+      UpdateUserRequestSchema.safeParse({
+        managerId: null,
+      }).success,
+    ).toBe(true);
   });
 });

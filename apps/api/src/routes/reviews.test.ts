@@ -63,4 +63,30 @@ describe('evaluateReviewerTicketAccess', () => {
     const ticket = { annotatorId: 'ann-1', reviewerId: 'rev-a' };
     expect(evaluateReviewerTicketAccess(serviceToken, ticket, 'inspect')).toEqual({ allowed: true });
   });
+
+  it('allows a manager to inspect and review their managed annotators even when another reviewer is assigned', () => {
+    const managerOnly = { id: 'mgr-1', roles: ['manager'] as const };
+    const ticket = { annotatorId: 'ann-1', reviewerId: 'rev-a' };
+
+    expect(
+      evaluateReviewerTicketAccess(managerOnly, ticket, 'inspect', { isManagedAnnotator: true }),
+    ).toEqual({ allowed: true });
+    expect(
+      evaluateReviewerTicketAccess(managerOnly, ticket, 'submit', { isManagedAnnotator: true }),
+    ).toEqual({ allowed: true });
+
+    // Unmanaged annotator is blocked for manager-only caller
+    expect(
+      evaluateReviewerTicketAccess(managerOnly, ticket, 'inspect', { isManagedAnnotator: false }),
+    ).toEqual({ allowed: false, reason: 'not_managed' });
+    expect(
+      evaluateReviewerTicketAccess(managerOnly, ticket, 'submit', { isManagedAnnotator: false }),
+    ).toEqual({ allowed: false, reason: 'not_managed' });
+
+    // Manager still cannot self-review their own annotations
+    const selfTicket = { annotatorId: 'mgr-1', reviewerId: null };
+    expect(
+      evaluateReviewerTicketAccess(managerOnly, selfTicket, 'submit', { isManagedAnnotator: true }),
+    ).toEqual({ allowed: false, reason: 'self_review' });
+  });
 });

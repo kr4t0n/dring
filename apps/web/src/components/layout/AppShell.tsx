@@ -15,6 +15,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { to: '/annotate', labelKey: 'nav.annotate', roles: ['annotator', 'admin'] },
   { to: '/review', labelKey: 'nav.review', roles: ['reviewer', 'admin'] },
+  { to: '/manager', labelKey: 'nav.manager', roles: ['manager', 'admin'] },
   { to: '/benchmark', labelKey: 'nav.benchmark', roles: ['viewer', 'admin'] },
   { to: '/gallery', labelKey: 'nav.gallery', roles: ['viewer', 'admin'] },
   { to: '/admin', labelKey: 'nav.admin', roles: ['admin'] },

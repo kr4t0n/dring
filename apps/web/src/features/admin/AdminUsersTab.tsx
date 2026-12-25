@@ -30,7 +30,7 @@ import {
 } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
 
-const ALL_ROLES: UserRole[] = ['annotator', 'reviewer', 'viewer', 'admin'];
+const ALL_ROLES: UserRole[] = ['annotator', 'reviewer', 'viewer', 'manager', 'admin'];
 const INVITE_ROLES: InviteRole[] = ['annotator', 'reviewer', 'viewer'];
 
 type ExpiryOption = '24' | '168' | '720' | 'never';
@@ -45,6 +45,7 @@ export function AdminUsersTab() {
   const [newPassword, setNewPassword] = useState('');
   const [newBackground, setNewBackground] = useState('');
   const [newRoles, setNewRoles] = useState<UserRole[]>(['annotator']);
+  const [newManagerId, setNewManagerId] = useState('');
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
   const [editingBackground, setEditingBackground] = useState('');
 
@@ -57,7 +58,12 @@ export function AdminUsersTab() {
   const [inviteRequireApproval, setInviteRequireApproval] = useState(true);
   const [inviteDomains, setInviteDomains] = useState('');
   const [inviteRoles, setInviteRoles] = useState<InviteRole[]>(['annotator']);
+  const [inviteManagerId, setInviteManagerId] = useState('');
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
+
+  // Bulk manager assignment state
+  const [bulkInviteId, setBulkInviteId] = useState('');
+  const [bulkManagerId, setBulkManagerId] = useState('');
 
   const [feedback, setFeedback] = useState<{ kind: 'note' | 'important'; text: string } | null>(
     null,
@@ -83,6 +89,7 @@ export function AdminUsersTab() {
           password: newPassword,
           background: newBackground.trim(),
           roles: newRoles,
+          managerId: newManagerId || null,
         }),
       }),
     onSuccess: (res) => {
@@ -95,6 +102,7 @@ export function AdminUsersTab() {
       setNewPassword('');
       setNewBackground('');
       setNewRoles(['annotator']);
+      setNewManagerId('');
       void queryClient.invalidateQueries({ queryKey: ['admin-users'] });
     },
     onError: (err) => {
@@ -111,15 +119,17 @@ export function AdminUsersTab() {
       roles,
       isActive,
       background,
+      managerId,
     }: {
       id: string;
       roles?: UserRole[];
       isActive?: boolean;
       background?: string;
+      managerId?: string | null;
     }) =>
       apiRequest<{ user: AdminUserDto }>(`/api/admin/users/${id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ roles, isActive, background }),
+        body: JSON.stringify({ roles, isActive, background, managerId }),
       }),
     onSuccess: () => {
       setFeedback({ kind: 'note', text: t('adminUsers.updatedUser') });
@@ -131,6 +141,34 @@ export function AdminUsersTab() {
       setFeedback({
         kind: 'important',
         text: err instanceof Error ? err.message : t('adminUsers.updateFailed'),
+      });
+    },
+  });
+
+  const bulkAssignManagerMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<{ updatedCount: number }>('/api/admin/users/bulk-manager', {
+        method: 'POST',
+        body: JSON.stringify({
+          inviteId: bulkInviteId,
+          managerId: bulkManagerId || null,
+        }),
+      }),
+    onSuccess: (res) => {
+      const inviteLabel = invites.find((inv) => inv.id === bulkInviteId)?.label ?? bulkInviteId;
+      setFeedback({
+        kind: 'note',
+        text: t('adminUsers.bulkManagerSuccess', {
+          count: res.updatedCount,
+          label: inviteLabel,
+        }),
+      });
+      void queryClient.invalidateQueries({ queryKey: ['admin-users'] });
+    },
+    onError: (err) => {
+      setFeedback({
+        kind: 'important',
+        text: err instanceof Error ? err.message : t('adminUsers.bulkManagerFailed'),
       });
     },
   });
@@ -203,6 +241,7 @@ export function AdminUsersTab() {
           requireApproval: inviteRequireApproval,
           allowedEmailDomains,
           expiresInHours,
+          managerId: inviteManagerId || null,
         }),
       });
     },
@@ -216,6 +255,7 @@ export function AdminUsersTab() {
       });
       setInviteLabel('');
       setInviteDomains('');
+      setInviteManagerId('');
       if (inviteMode === 'single_use') {
         setInviteCount('1');
       }
@@ -338,6 +378,12 @@ export function AdminUsersTab() {
 
   const allUsers = usersQuery.data?.users ?? [];
   const pendingUsers = allUsers.filter((u) => u.approvalStatus === 'pending');
+  const managerCandidates = allUsers.filter(
+    (u) =>
+      u.approvalStatus === 'approved' &&
+      u.isActive &&
+      (u.roles.includes('manager') || u.roles.includes('admin')),
+  );
   const invites = invitesQuery.data?.invites ?? [];
   const busyApproving = approveUserMutation.isPending || rejectUserMutation.isPending;
 
@@ -527,12 +573,27 @@ export function AdminUsersTab() {
             </Select>
           </div>
 
-          <Input
-            label={t('adminUsers.inviteDomainsLabel')}
-            placeholder={t('adminUsers.inviteDomainsPlaceholder')}
-            value={inviteDomains}
-            onChange={(e) => setInviteDomains(e.target.value)}
-          />
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <Input
+              label={t('adminUsers.inviteDomainsLabel')}
+              placeholder={t('adminUsers.inviteDomainsPlaceholder')}
+              value={inviteDomains}
+              onChange={(e) => setInviteDomains(e.target.value)}
+            />
+
+            <Select
+              label={t('adminUsers.inviteManagerLabel')}
+              value={inviteManagerId}
+              onChange={(e) => setInviteManagerId(e.target.value)}
+            >
+              <option value="">{t('adminUsers.noManager')}</option>
+              {managerCandidates.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name} ({m.email})
+                </option>
+              ))}
+            </Select>
+          </div>
 
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-5">
@@ -593,6 +654,11 @@ export function AdminUsersTab() {
                           {inv.allowedEmailDomains.length > 0 && (
                             <p className="font-mono text-[9.5px] text-muted">
                               {inv.allowedEmailDomains.join(', ')}
+                            </p>
+                          )}
+                          {inv.managerName && (
+                            <p className="text-[10px] text-muted">
+                              {t('adminUsers.inviteManagerNote', { name: inv.managerName })}
                             </p>
                           )}
                         </div>
@@ -698,16 +764,33 @@ export function AdminUsersTab() {
             />
           </div>
 
-          <Textarea
-            label={t('adminUsers.backgroundLabel')}
-            placeholder={t('adminUsers.backgroundPlaceholder')}
-            help={t('adminUsers.backgroundHelp')}
-            count={`${newBackground.length}/1000`}
-            maxLength={1000}
-            rows={2}
-            value={newBackground}
-            onChange={(e) => setNewBackground(e.target.value)}
-          />
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <div className="md:col-span-2">
+              <Textarea
+                label={t('adminUsers.backgroundLabel')}
+                placeholder={t('adminUsers.backgroundPlaceholder')}
+                help={t('adminUsers.backgroundHelp')}
+                count={`${newBackground.length}/1000`}
+                maxLength={1000}
+                rows={2}
+                value={newBackground}
+                onChange={(e) => setNewBackground(e.target.value)}
+              />
+            </div>
+
+            <Select
+              label={t('adminUsers.managerLabel')}
+              value={newManagerId}
+              onChange={(e) => setNewManagerId(e.target.value)}
+            >
+              <option value="">{t('adminUsers.noManager')}</option>
+              {managerCandidates.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name} ({m.email})
+                </option>
+              ))}
+            </Select>
+          </div>
 
           <div className="flex flex-wrap items-center justify-between gap-4">
             <CheckboxGroup className="flex flex-wrap gap-4">
@@ -746,18 +829,67 @@ export function AdminUsersTab() {
       <Card>
         <CardTitle>{t('adminUsers.matrixTitle')}</CardTitle>
 
-        <CardBody className="mt-4 overflow-x-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t('adminUsers.colUser')}</TableHead>
-                <TableHead>{t('adminUsers.colBackground')}</TableHead>
-                <TableHead>{t('adminUsers.colStatus')}</TableHead>
-                <TableHead>{t('adminUsers.colRoles')}</TableHead>
-                <TableHead numeric>{t('adminUsers.colAccount')}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
+        <CardBody className="mt-4 space-y-5">
+          {invites.length > 0 && (
+            <div className="rounded-[10px] border border-grid bg-paper p-4">
+              <p className="mb-3 text-[9.5px] font-bold uppercase tracking-[0.12em] text-muted">
+                {t('adminUsers.bulkManagerTitle')}
+              </p>
+              <div className="flex flex-wrap items-end gap-3">
+                <Select
+                  label={t('adminUsers.bulkManagerInviteLabel')}
+                  value={bulkInviteId}
+                  autoWidth
+                  onChange={(e) => setBulkInviteId(e.target.value)}
+                >
+                  <option value="">{t('adminUsers.bulkManagerSelectInvite')}</option>
+                  {invites.map((inv) => (
+                    <option key={inv.id} value={inv.id}>
+                      {inv.label} ({inv.usedCount})
+                    </option>
+                  ))}
+                </Select>
+
+                <Select
+                  label={t('adminUsers.bulkManagerTargetLabel')}
+                  value={bulkManagerId}
+                  autoWidth
+                  onChange={(e) => setBulkManagerId(e.target.value)}
+                >
+                  <option value="">{t('adminUsers.noManager')}</option>
+                  {managerCandidates.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name} ({m.email})
+                    </option>
+                  ))}
+                </Select>
+
+                <Button
+                  variant="outline"
+                  disabled={!bulkInviteId || bulkAssignManagerMutation.isPending}
+                  onClick={() => bulkAssignManagerMutation.mutate()}
+                >
+                  {bulkAssignManagerMutation.isPending
+                    ? t('adminUsers.bulkManagerApplying')
+                    : t('adminUsers.bulkManagerApplyBtn')}
+                </Button>
+              </div>
+            </div>
+          )}
+
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t('adminUsers.colUser')}</TableHead>
+                  <TableHead>{t('adminUsers.colBackground')}</TableHead>
+                  <TableHead>{t('adminUsers.colStatus')}</TableHead>
+                  <TableHead>{t('adminUsers.colRoles')}</TableHead>
+                  <TableHead>{t('adminUsers.colManager')}</TableHead>
+                  <TableHead numeric>{t('adminUsers.colAccount')}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
               {allUsers.map((u) => {
                 const isEditing = editingUserId === u.id;
                 return (
@@ -855,6 +987,29 @@ export function AdminUsersTab() {
                         })}
                       </div>
                     </TableCell>
+                    <TableCell>
+                      <select
+                        aria-label={t('adminUsers.assignManagerAria', { name: u.name })}
+                        className="nx-select nx-select--auto max-w-[180px] text-[11px]"
+                        value={u.managerId ?? ''}
+                        disabled={updateUserMutation.isPending}
+                        onChange={(e) =>
+                          updateUserMutation.mutate({
+                            id: u.id,
+                            managerId: e.target.value || null,
+                          })
+                        }
+                      >
+                        <option value="">{t('adminUsers.noManager')}</option>
+                        {managerCandidates
+                          .filter((m) => m.id !== u.id)
+                          .map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.name}
+                            </option>
+                          ))}
+                      </select>
+                    </TableCell>
                     <TableCell numeric>
                       {u.approvalStatus === 'pending' ? (
                         <div className="inline-flex items-center justify-end gap-1.5">
@@ -902,6 +1057,7 @@ export function AdminUsersTab() {
               })}
             </TableBody>
           </Table>
+          </div>
         </CardBody>
       </Card>
     </div>

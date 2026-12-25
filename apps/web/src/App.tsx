@@ -12,6 +12,7 @@ import { RegisterPage } from './features/auth/RegisterPage';
 import { BenchmarkPage } from './features/benchmark/BenchmarkPage';
 import { GalleryPage } from './features/gallery/GalleryPage';
 import { GalleryPromptPage } from './features/gallery/GalleryPromptPage';
+import { ManagerDashboardPage } from './features/manager/ManagerDashboardPage';
 import { ReviewInspectPage } from './features/review/ReviewInspectPage';
 import { ReviewQueuePage } from './features/review/ReviewQueuePage';
 import { AuthProvider, useAuth } from './lib/auth-context';
@@ -65,6 +66,7 @@ function DefaultRedirect() {
   if (!user) return <Navigate to="/login" replace />;
   if (user.roles.includes('annotator')) return <Navigate to="/annotate" replace />;
   if (user.roles.includes('reviewer')) return <Navigate to="/review" replace />;
+  if (user.roles.includes('manager')) return <Navigate to="/manager" replace />;
   if (user.roles.includes('admin')) return <Navigate to="/admin" replace />;
   return <Navigate to="/benchmark" replace />;
 }
@@ -108,8 +110,17 @@ export function App() {
               <Route
                 path="/review/:ticketId"
                 element={
-                  <ProtectedRoute roles={['reviewer', 'admin']}>
+                  <ProtectedRoute roles={['reviewer', 'manager', 'admin']}>
                     <ReviewInspectPage />
+                  </ProtectedRoute>
+                }
+              />
+
+              <Route
+                path="/manager"
+                element={
+                  <ProtectedRoute roles={['manager', 'admin']}>
+                    <ManagerDashboardPage />
                   </ProtectedRoute>
                 }
               />

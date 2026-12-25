@@ -1,11 +1,12 @@
 import {
+  BulkAssignManagerRequestSchema,
   CreateInviteRequestSchema,
   CreateUserRequestSchema,
   UpdateUserRequestSchema,
   UpdateUserRolesRequestSchema,
   type InviteRole,
 } from '@dring/shared';
-import { asc, desc, eq, or } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, ne, or } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { DbClient } from '../db/index.js';
 import { registrationInvites, userRoles, users } from '../db/schema.js';
@@ -19,7 +20,43 @@ import {
   normalizeEmail,
 } from '../services/registration.js';
 
-function serializeInvite(invite: typeof registrationInvites.$inferSelect) {
+async function validateManagerCandidate(
+  db: DbClient,
+  managerId: string | null | undefined,
+  excludeUserId?: string,
+): Promise<{ ok: true; managerName: string | null } | { ok: false; error: string }> {
+  if (!managerId) {
+    return { ok: true, managerName: null };
+  }
+  if (excludeUserId && managerId === excludeUserId) {
+    return { ok: false, error: 'A user cannot be assigned as their own manager.' };
+  }
+  const [mgr] = await db
+    .select({ id: users.id, name: users.name, approvalStatus: users.approvalStatus })
+    .from(users)
+    .where(eq(users.id, managerId))
+    .limit(1);
+  if (!mgr || mgr.approvalStatus !== 'approved') {
+    return { ok: false, error: 'Selected manager account was not found or is not approved.' };
+  }
+  const roles = await db
+    .select({ role: userRoles.role })
+    .from(userRoles)
+    .where(eq(userRoles.userId, managerId));
+  const hasManagerRole = roles.some((r) => r.role === 'manager' || r.role === 'admin');
+  if (!hasManagerRole) {
+    return {
+      ok: false,
+      error: 'Selected user must hold the manager or admin role before managing annotators.',
+    };
+  }
+  return { ok: true, managerName: mgr.name };
+}
+
+function serializeInvite(
+  invite: typeof registrationInvites.$inferSelect,
+  managerNameById?: ReadonlyMap<string, string>,
+) {
   return {
     id: invite.id,
     code: invite.code,
@@ -30,6 +67,8 @@ function serializeInvite(invite: typeof registrationInvites.$inferSelect) {
     usedCount: invite.usedCount,
     requireApproval: invite.requireApproval,
     allowedEmailDomains: invite.allowedEmailDomains,
+    managerId: invite.managerId,
+    managerName: invite.managerId ? (managerNameById?.get(invite.managerId) ?? null) : null,
     status: evaluateInviteStatus(invite),
     expiresAt: invite.expiresAt,
     revokedAt: invite.revokedAt,
@@ -56,6 +95,7 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
     }
 
     const inviteById = new Map(allInvites.map((inv) => [inv.id, inv]));
+    const userNameById = new Map(allUsers.map((u) => [u.id, u.name]));
     const duplicateSignalsByUser = computeDuplicateSignals(allUsers);
 
     return reply.send({
@@ -71,6 +111,8 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
           inviteId: u.inviteId,
           inviteLabel: invite?.label ?? null,
           inviteCode: invite?.code ?? null,
+          managerId: u.managerId,
+          managerName: u.managerId ? (userNameById.get(u.managerId) ?? null) : null,
           registeredIp: u.registeredIp,
           duplicateSignals: duplicateSignalsByUser.get(u.id) ?? [],
           roles: rolesByUser.get(u.id) ?? [],
@@ -103,6 +145,11 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
       return reply.code(409).send({ error: 'A user with this email already exists' });
     }
 
+    const mgrCheck = await validateManagerCandidate(db, parsed.data.managerId ?? null);
+    if (!mgrCheck.ok) {
+      return reply.code(400).send({ error: mgrCheck.error });
+    }
+
     const passwordHash = await hashPassword(parsed.data.password);
     const created = await db.transaction(async (tx) => {
       const [inserted] = await tx
@@ -115,6 +162,7 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
           passwordHash,
           isActive: true,
           approvalStatus: 'approved',
+          managerId: parsed.data.managerId ?? null,
         })
         .returning();
 
@@ -137,6 +185,8 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
         inviteId: inserted.inviteId,
         inviteLabel: null,
         inviteCode: null,
+        managerId: inserted.managerId,
+        managerName: mgrCheck.managerName,
         registeredIp: inserted.registeredIp,
         duplicateSignals: [],
         roles: uniqueRoles,
@@ -145,6 +195,50 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
     });
 
     return reply.code(201).send({ user: created });
+  });
+
+  app.post('/api/admin/users/bulk-manager', async (request, reply) => {
+    const caller = requireAnyRole(request, reply, ['admin']);
+    if (!caller) return;
+
+    const parsed = BulkAssignManagerRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply
+        .code(400)
+        .send({ error: 'Invalid bulk manager assignment payload', details: parsed.error.flatten() });
+    }
+
+    const mgrCheck = await validateManagerCandidate(db, parsed.data.managerId);
+    if (!mgrCheck.ok) {
+      return reply.code(400).send({ error: mgrCheck.error });
+    }
+
+    const targetConditions = [];
+    if (parsed.data.inviteId) {
+      targetConditions.push(eq(users.inviteId, parsed.data.inviteId));
+    }
+    if (parsed.data.userIds && parsed.data.userIds.length > 0) {
+      targetConditions.push(inArray(users.id, parsed.data.userIds));
+    }
+
+    const whereClause = parsed.data.managerId
+      ? and(...targetConditions, ne(users.id, parsed.data.managerId))
+      : and(...targetConditions);
+
+    const updatedRows = await db
+      .update(users)
+      .set({
+        managerId: parsed.data.managerId,
+        updatedAt: new Date(),
+      })
+      .where(whereClause)
+      .returning({ id: users.id });
+
+    return reply.send({
+      updatedCount: updatedRows.length,
+      managerId: parsed.data.managerId,
+      managerName: mgrCheck.managerName,
+    });
   });
 
   app.post<{ Params: { id: string } }>('/api/admin/users/:id/approve', async (request, reply) => {
@@ -244,6 +338,8 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
     const nextBackground =
       parsed.data.background !== undefined ? parsed.data.background.trim() : target.background;
     const nextApprovalStatus = parsed.data.approvalStatus ?? target.approvalStatus;
+    const nextManagerId =
+      parsed.data.managerId !== undefined ? parsed.data.managerId : target.managerId;
     const nextIsActive =
       parsed.data.isActive !== undefined
         ? parsed.data.isActive
@@ -253,12 +349,29 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
             ? false
             : target.isActive;
 
+    let managerName: string | null = null;
+    if (parsed.data.managerId !== undefined) {
+      const mgrCheck = await validateManagerCandidate(db, parsed.data.managerId, userId);
+      if (!mgrCheck.ok) {
+        return reply.code(400).send({ error: mgrCheck.error });
+      }
+      managerName = mgrCheck.managerName;
+    } else if (nextManagerId) {
+      const [mgr] = await db
+        .select({ name: users.name })
+        .from(users)
+        .where(eq(users.id, nextManagerId))
+        .limit(1);
+      managerName = mgr?.name ?? null;
+    }
+
     const updatedRoles = await db.transaction(async (tx) => {
       if (
         parsed.data.name !== undefined ||
         parsed.data.background !== undefined ||
         parsed.data.isActive !== undefined ||
-        parsed.data.approvalStatus !== undefined
+        parsed.data.approvalStatus !== undefined ||
+        parsed.data.managerId !== undefined
       ) {
         await tx
           .update(users)
@@ -267,6 +380,7 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
             background: nextBackground,
             isActive: nextIsActive,
             approvalStatus: nextApprovalStatus,
+            managerId: nextManagerId,
             updatedAt: new Date(),
           })
           .where(eq(users.id, userId));
@@ -294,6 +408,8 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
         background: nextBackground,
         isActive: nextIsActive,
         approvalStatus: nextApprovalStatus,
+        managerId: nextManagerId,
+        managerName,
         roles: updatedRoles,
         createdAt: target.createdAt,
       },
@@ -354,13 +470,14 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
     const caller = requireAnyRole(request, reply, ['admin']);
     if (!caller) return;
 
-    const rows = await db
-      .select()
-      .from(registrationInvites)
-      .orderBy(desc(registrationInvites.createdAt));
+    const [rows, allUsers] = await Promise.all([
+      db.select().from(registrationInvites).orderBy(desc(registrationInvites.createdAt)),
+      db.select({ id: users.id, name: users.name }).from(users),
+    ]);
+    const managerNameById = new Map(allUsers.map((u) => [u.id, u.name]));
 
     return reply.send({
-      invites: rows.map(serializeInvite),
+      invites: rows.map((row) => serializeInvite(row, managerNameById)),
     });
   });
 
@@ -375,6 +492,11 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
         .send({ error: 'Invalid invite payload', details: parsed.error.flatten() });
     }
 
+    const mgrCheck = await validateManagerCandidate(db, parsed.data.managerId ?? null);
+    if (!mgrCheck.ok) {
+      return reply.code(400).send({ error: mgrCheck.error });
+    }
+
     const uniqueRoles: InviteRole[] = [...new Set(parsed.data.roles)];
     const uniqueDomains = [...new Set(parsed.data.allowedEmailDomains)];
     // Smart defaults: cohort links (maxUses > 1) require admin approval by default;
@@ -385,6 +507,7 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
         ? new Date(Date.now() + parsed.data.expiresInHours * 60 * 60 * 1000)
         : null;
     const createdBy = caller.isServiceToken ? null : caller.id;
+    const inviteManagerId = parsed.data.managerId ?? null;
 
     const created = await db.transaction(async (tx) => {
       const insertedRows: Array<typeof registrationInvites.$inferSelect> = [];
@@ -401,6 +524,7 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
             usedCount: 0,
             requireApproval,
             allowedEmailDomains: uniqueDomains,
+            managerId: inviteManagerId,
             expiresAt,
             createdBy,
           })
@@ -412,8 +536,13 @@ export function registerUserRoutes(app: FastifyInstance, db: DbClient): void {
       return insertedRows;
     });
 
+    const managerNameById = new Map<string, string>();
+    if (inviteManagerId && mgrCheck.managerName) {
+      managerNameById.set(inviteManagerId, mgrCheck.managerName);
+    }
+
     return reply.code(201).send({
-      invites: created.map(serializeInvite),
+      invites: created.map((row) => serializeInvite(row, managerNameById)),
     });
   });
 

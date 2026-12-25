@@ -17,6 +17,7 @@ import {
   ticketItems,
   ticketReviews,
   tickets,
+  users,
 } from '../db/schema.js';
 import { requireAnyRole } from '../plugins/auth.js';
 import type { S3Service } from '../services/s3.js';
@@ -341,7 +342,7 @@ export function registerTicketRoutes(
   });
 
   app.get<{ Params: { id: string } }>('/api/tickets/:id/workspace', async (request, reply) => {
-    const caller = requireAnyRole(request, reply, ['annotator', 'reviewer', 'admin']);
+    const caller = requireAnyRole(request, reply, ['annotator', 'reviewer', 'manager', 'admin']);
     if (!caller) return;
 
     const workspace = await buildBlindTicketWorkspace(db, s3, request.params.id);
@@ -356,7 +357,17 @@ export function registerTicketRoutes(
       workspace.ticket.annotatorId !== caller.id &&
       (workspace.ticket.reviewerId === null || workspace.ticket.reviewerId === caller.id);
 
-    if (!isAdmin && !isAssignedAnnotator && !isEligibleReviewer) {
+    let isManagedAnnotator = false;
+    if (caller.roles.includes('manager') && workspace.ticket.annotatorId && !caller.isServiceToken) {
+      const [ann] = await db
+        .select({ managerId: users.managerId })
+        .from(users)
+        .where(eq(users.id, workspace.ticket.annotatorId))
+        .limit(1);
+      isManagedAnnotator = Boolean(ann?.managerId && ann.managerId === caller.id);
+    }
+
+    if (!isAdmin && !isAssignedAnnotator && !isEligibleReviewer && !isManagedAnnotator) {
       return reply.code(403).send({ error: 'You do not have access to this ticket workspace' });
     }
 

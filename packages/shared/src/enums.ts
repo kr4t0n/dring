@@ -4,7 +4,7 @@ export const ARTIFACT_CATEGORIES = ['slides', 'sheet', 'html'] as const;
 export const ArtifactCategorySchema = z.enum(ARTIFACT_CATEGORIES);
 export type ArtifactCategory = z.infer<typeof ArtifactCategorySchema>;
 
-export const USER_ROLES = ['annotator', 'reviewer', 'viewer', 'admin'] as const;
+export const USER_ROLES = ['annotator', 'reviewer', 'viewer', 'manager', 'admin'] as const;
 export const UserRoleSchema = z.enum(USER_ROLES);
 export type UserRole = z.infer<typeof UserRoleSchema>;
 

@@ -45,7 +45,7 @@ describe.skipIf(!SHOULD_RUN)('dring end-to-end API integration (Postgres + RustF
   const modelBeta = `Beta-Model-${uniqueSuffix}`;
   const modelGamma = `Gamma-Model-${uniqueSuffix}`;
 
-  async function seedUser(email: string, name: string, roles: Array<'annotator' | 'reviewer' | 'viewer' | 'admin'>) {
+  async function seedUser(email: string, name: string, roles: Array<'annotator' | 'reviewer' | 'viewer' | 'manager' | 'admin'>) {
     const passwordHash = await hashPassword('integration-pass-123');
     const [u] = await ctx.dbConn.db
       .insert(users)
@@ -1339,5 +1339,212 @@ describe.skipIf(!SHOULD_RUN)('dring end-to-end API integration (Postgres + RustF
     expect(analytics.overview.approvalRate).toBeNull();
     expect(analytics.overview.ticketStatusCounts.aborted).toBe(1);
     expect(analytics.positionBias.overall.total).toBe(0);
+  });
+
+  it('scopes manager dashboard stats and quick-review permissions strictly to managed annotators', async () => {
+    // 1. Seed two manager accounts
+    const mgr1Email = `mgr1-${uniqueSuffix}@dring.test`;
+    const mgr2Email = `mgr2-${uniqueSuffix}@dring.test`;
+    const mgr1Id = await seedUser(mgr1Email, 'Manager One', ['manager']);
+    const mgr2Id = await seedUser(mgr2Email, 'Manager Two', ['manager']);
+    const mgr1Cookie = await loginAs(mgr1Email);
+    const mgr2Cookie = await loginAs(mgr2Email);
+
+    // 2. Invite with default managerId automatically binds new self-registered annotator to mgr1
+    const mgrInviteRes = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/admin/invites',
+      headers: { cookie: adminCookie },
+      payload: {
+        label: `Managed Batch ${uniqueSuffix}`,
+        roles: ['annotator'],
+        maxUses: 5,
+        requireApproval: false,
+        managerId: mgr1Id,
+      },
+    });
+    expect(mgrInviteRes.statusCode).toBe(201);
+    const mgrInvite = mgrInviteRes.json().invites[0] as { id: string; code: string; managerId: string };
+    expect(mgrInvite.managerId).toBe(mgr1Id);
+
+    const managedAnnEmail = `managed-ann-${uniqueSuffix}@example.org`;
+    const regManagedRes = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: {
+        inviteCode: mgrInvite.code,
+        name: 'Managed Annotator',
+        email: managedAnnEmail,
+        password: 'strong-password-123',
+        background: 'Product design & slide decks',
+      },
+    });
+    expect(regManagedRes.statusCode).toBe(201);
+    const managedAnnId = regManagedRes.json().user.id as string;
+    const managedAnnCookie = extractSessionCookie(regManagedRes.headers);
+
+    // 3. Bulk-assign existing annotator1 -> mgr1 and annotator2 -> mgr2
+    const bulk1Res = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/admin/users/bulk-manager',
+      headers: { cookie: adminCookie },
+      payload: { managerId: mgr1Id, userIds: [ids.annotator1] },
+    });
+    expect(bulk1Res.statusCode).toBe(200);
+    expect(bulk1Res.json().updatedCount).toBe(1);
+
+    const bulk2Res = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/admin/users/bulk-manager',
+      headers: { cookie: adminCookie },
+      payload: { managerId: mgr2Id, userIds: [ids.annotator2] },
+    });
+    expect(bulk2Res.statusCode).toBe(200);
+    expect(bulk2Res.json().updatedCount).toBe(1);
+
+    // 4. Create a fresh match with 1 ticket for managedAnn, explicitly assigned to otherReviewer
+    const filtersRes = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/artifacts/filters',
+      headers: { cookie: adminCookie },
+    });
+    const modelIds = (filtersRes.json().models as Array<{ id: string; name: string }>)
+      .filter((m) => [modelAlpha, modelBeta, modelGamma].includes(m.name))
+      .map((m) => m.id);
+
+    const matchRes = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/admin/matches',
+      headers: { cookie: adminCookie },
+      payload: {
+        name: `Manager Quick Review ${uniqueSuffix}`,
+        category: 'slides',
+        matchType: 'multi_model_pool',
+        modelIds,
+        splitConfig: {
+          ticketSize: 6,
+          overlapCount: 1,
+          positionSwapRatio: 0.5,
+          intraRepeatRatio: 0,
+          seed: 99,
+        },
+        generateTicketsNow: true,
+      },
+    });
+    expect(matchRes.statusCode).toBe(201);
+    const mgrMatchId = matchRes.json().match.id as string;
+
+    const matchDetail = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/admin/matches/${mgrMatchId}`,
+      headers: { cookie: adminCookie },
+    });
+    const managedTicketId = (matchDetail.json().tickets as Array<{ id: string }>)[0]!.id;
+
+    const assignRes = await ctx.app.inject({
+      method: 'PATCH',
+      url: `/api/admin/tickets/${managedTicketId}/assign`,
+      headers: { cookie: adminCookie },
+      payload: { annotatorId: managedAnnId, reviewerId: ids.otherReviewer },
+    });
+    expect(assignRes.statusCode).toBe(200);
+
+    // Managed annotator completes & submits all 6 items
+    const wsRes = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/tickets/${managedTicketId}/workspace`,
+      headers: { cookie: managedAnnCookie },
+    });
+    const wsItems = wsRes.json().items as Array<{ ticketItemId: string }>;
+    for (const item of wsItems) {
+      await ctx.app.inject({
+        method: 'PUT',
+        url: `/api/tickets/${managedTicketId}/items/${item.ticketItemId}/annotation`,
+        headers: { cookie: managedAnnCookie },
+        payload: {
+          rawOverallChoice: 'left',
+          rawDimensionScores: {
+            visual_aesthetics: -1,
+            layout_hierarchy: 0,
+            content_fidelity: -1,
+            coherence_flow: 0,
+          },
+          note: 'Managed annotator response.',
+          timeSpentMs: 18_000,
+          isDraft: true,
+        },
+      });
+    }
+    const submitRes = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/tickets/${managedTicketId}/submit`,
+      headers: { cookie: managedAnnCookie },
+    });
+    expect(submitRes.statusCode).toBe(200);
+
+    // 5. Manager 1 overview sees annotator1 + managedAnn (never annotator2!), even if trying to spoof managerId=mgr2Id
+    const mgr1OverviewRes = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/manager/overview?managerId=${mgr2Id}`,
+      headers: { cookie: mgr1Cookie },
+    });
+    expect(mgr1OverviewRes.statusCode).toBe(200);
+    const mgr1Overview = mgr1OverviewRes.json() as {
+      selectedManagerId: string;
+      summary: { managedAnnotators: number; questionsConsumed: number; questionsAborted: number };
+      annotators: Array<{ id: string; questionsConsumed: number; tickets: { approved: number; aborted: number; submitted: number } }>;
+      tickets: Array<{ id: string; canSubmitReview: boolean }>;
+    };
+    expect(mgr1Overview.selectedManagerId).toBe(mgr1Id);
+    const mgr1AnnIds = mgr1Overview.annotators.map((a) => a.id);
+    expect(mgr1AnnIds).toContain(managedAnnId);
+    expect(mgr1AnnIds).toContain(ids.annotator1);
+    expect(mgr1AnnIds).not.toContain(ids.annotator2);
+    // annotator1 has 1 approved ticket + 1 aborted ticket from earlier tests, and managedAnn has 6 submitted questions
+    const managedAnnRow = mgr1Overview.annotators.find((a) => a.id === managedAnnId)!;
+    expect(managedAnnRow.questionsConsumed).toBe(6);
+    expect(managedAnnRow.tickets.submitted).toBe(1);
+    const ann1Row = mgr1Overview.annotators.find((a) => a.id === ids.annotator1)!;
+    expect(ann1Row.tickets.approved).toBeGreaterThanOrEqual(1);
+    expect(ann1Row.tickets.aborted).toBeGreaterThanOrEqual(1);
+    expect(mgr1Overview.tickets.find((t) => t.id === managedTicketId)?.canSubmitReview).toBe(true);
+
+    // 6. Manager 2 CANNOT inspect or review Manager 1's annotator ticket (403)
+    const mgr2InspectBlocked = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/reviews/tickets/${managedTicketId}`,
+      headers: { cookie: mgr2Cookie },
+    });
+    expect(mgr2InspectBlocked.statusCode).toBe(403);
+
+    const mgr2SubmitBlocked = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/reviews/tickets/${managedTicketId}`,
+      headers: { cookie: mgr2Cookie },
+      payload: { decision: 'approved', summaryComment: 'Should be blocked' },
+    });
+    expect(mgr2SubmitBlocked.statusCode).toBe(403);
+
+    // 7. Manager 1 CAN blindly inspect AND quick-review (approve) their annotator's ticket even though otherReviewer was assigned!
+    const mgr1Inspect = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/reviews/tickets/${managedTicketId}`,
+      headers: { cookie: mgr1Cookie },
+    });
+    expect(mgr1Inspect.statusCode).toBe(200);
+    expect(mgr1Inspect.json().canSubmitReview).toBe(true);
+    for (const secretModel of [modelAlpha, modelBeta, modelGamma]) {
+      expect(mgr1Inspect.body).not.toContain(secretModel);
+    }
+
+    const mgr1Approve = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/reviews/tickets/${managedTicketId}`,
+      headers: { cookie: mgr1Cookie },
+      payload: { decision: 'approved', summaryComment: 'Quick-reviewed and approved by batch manager.' },
+    });
+    expect(mgr1Approve.statusCode).toBe(201);
+    expect(mgr1Approve.json().ticket.status).toBe('approved');
+    expect(mgr1Approve.json().ticket.reviewerId).toBe(mgr1Id);
   });
 });

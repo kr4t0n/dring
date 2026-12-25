@@ -2,7 +2,7 @@ import type { ReviewDecision, ReviewItemFeedback } from '@dring/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ChevronLeft, ChevronRight, Flag } from 'lucide-react';
 import { useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Alert } from '../../components/nodex/alert/component';
 import { Badge } from '../../components/nodex/badge/component';
 import { Button } from '../../components/nodex/button/component';
@@ -20,8 +20,11 @@ import { useI18n } from '../../lib/i18n';
 export function ReviewInspectPage() {
   const { ticketId } = useParams<{ ticketId: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
   const queryClient = useQueryClient();
   const { t, locale, tTicketStatus, tChoice, tRelativeScore, tRubricDimension } = useI18n();
+  const fromManager = (location.state as { from?: string } | null)?.from === '/manager';
+  const backTarget = fromManager ? '/manager' : '/review';
 
   const reviewQuery = useQuery({
     queryKey: ['review', 'ticket', ticketId],
@@ -58,7 +61,8 @@ export function ReviewInspectPage() {
       setAbortDialogOpen(false);
       void queryClient.invalidateQueries({ queryKey: ['tickets', 'review'] });
       void queryClient.invalidateQueries({ queryKey: ['review', 'ticket', ticketId] });
-      navigate('/review');
+      void queryClient.invalidateQueries({ queryKey: ['manager', 'overview'] });
+      navigate(backTarget);
     },
     onError: (err) => {
       setAbortDialogOpen(false);
@@ -82,7 +86,8 @@ export function ReviewInspectPage() {
     );
   }
 
-  const canDecide = ['submitted', 'in_review'].includes(data.ticket.status);
+  const canDecide =
+    data.canSubmitReview ?? ['submitted', 'in_review'].includes(data.ticket.status);
   const currentFeedback = itemFeedback[currentItem.ticketItemId];
   const flaggedCount = Object.values(itemFeedback).filter(
     (fb) => fb.flagged && fb.comment.trim().length > 0,
@@ -115,9 +120,9 @@ export function ReviewInspectPage() {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
-            <Button variant="quiet" onClick={() => navigate('/review')}>
+            <Button variant="quiet" onClick={() => navigate(backTarget)}>
               <ArrowLeft className="h-3.5 w-3.5" />
-              {t('reviewInspect.backToQueue')}
+              {fromManager ? t('reviewInspect.backToManager') : t('reviewInspect.backToQueue')}
             </Button>
             <Badge variant="outline">
               {t('common.ticketNumber', { num: data.ticket.sequenceNumber })}

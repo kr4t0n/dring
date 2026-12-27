@@ -674,6 +674,9 @@ export const en = {
   'adminMatches.overlapCountLabel': 'Overlap Count',
   'adminMatches.baSwapRatioLabel': 'BA Swap Ratio (0–1)',
   'adminMatches.swapCheckRatioLabel': 'Swap Check Ratio',
+  'adminMatches.swapCheckScopeLabel': 'Swap Check Placement',
+  'adminMatches.swapCheckScopeWithin': 'Within ticket',
+  'adminMatches.swapCheckScopeCross': 'Cross-ticket',
   'adminMatches.seedLabel': 'Deterministic Seed',
   'adminMatches.includeSameModelCheckbox':
     'Also include same-model multi-trial pairs in this match',

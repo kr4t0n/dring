@@ -152,6 +152,53 @@ describe('splitMatchPairsIntoTickets', () => {
     expect(new Set(layer1Pairs).size).toBe(24);
   });
 
+  it('places cross-ticket consistency checks into a different ticket in the same layer with opposite orientation', () => {
+    const pairIds = makePairIds(36);
+    const result = splitMatchPairsIntoTickets(pairIds, {
+      ticketSize: 9,
+      overlapCount: 2,
+      positionSwapRatio: 0.5,
+      intraRepeatRatio: 0.12,
+      consistencyCheckScope: 'cross_ticket',
+      seed: 2026,
+    });
+
+    expect(result.summary.ticketsPerLayer).toBe(4);
+    expect(result.summary.ticketCount).toBe(8);
+    expect(result.summary.consistencyCheckItems).toBe(8);
+
+    for (let layer = 0; layer < 2; layer++) {
+      const layerTickets = result.tickets.filter((t) => t.layerIndex === layer);
+      const baseByPair = new Map<string, { ticketSeq: number; order: string }>();
+
+      for (const ticket of layerTickets) {
+        // No pair should ever appear twice within the same ticket
+        const seenInTicket = new Set<string>();
+        for (const item of ticket.items) {
+          expect(seenInTicket.has(item.matchPairId)).toBe(false);
+          seenInTicket.add(item.matchPairId);
+          if (!item.isConsistencyCheck) {
+            baseByPair.set(item.matchPairId, {
+              ticketSeq: ticket.sequenceNumber,
+              order: item.displayOrder,
+            });
+          }
+        }
+      }
+
+      for (const ticket of layerTickets) {
+        const checks = ticket.items.filter((i) => i.isConsistencyCheck);
+        expect(checks).toHaveLength(1);
+        for (const check of checks) {
+          const base = baseByPair.get(check.matchPairId);
+          expect(base).toBeDefined();
+          expect(base!.ticketSeq).not.toBe(ticket.sequenceNumber);
+          expect(check.displayOrder).not.toBe(base!.order);
+        }
+      }
+    }
+  });
+
   it('produces identical output for the same seed', () => {
     const pairIds = makePairIds(12);
     const cfg = { ticketSize: 6, overlapCount: 2, positionSwapRatio: 0.5, intraRepeatRatio: 0.15, seed: 2026 };

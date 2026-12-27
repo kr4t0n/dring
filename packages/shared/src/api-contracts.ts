@@ -128,11 +128,15 @@ export const ManagerOverviewQuerySchema = z.object({
 });
 export type ManagerOverviewQuery = z.infer<typeof ManagerOverviewQuerySchema>;
 
+export const ConsistencyCheckScopeSchema = z.enum(['within_ticket', 'cross_ticket']);
+export type ConsistencyCheckScope = z.infer<typeof ConsistencyCheckScopeSchema>;
+
 export const SplitConfigSchema = z.object({
   ticketSize: z.number().int().min(1).max(200).default(10),
   overlapCount: z.number().int().min(1).max(10).default(2),
   positionSwapRatio: z.number().min(0).max(1).default(0.5),
   intraRepeatRatio: z.number().min(0).max(0.5).default(0.1),
+  consistencyCheckScope: ConsistencyCheckScopeSchema.optional(),
   seed: z.number().int().optional(),
 });
 export type SplitConfig = z.infer<typeof SplitConfigSchema>;

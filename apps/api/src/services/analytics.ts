@@ -705,14 +705,16 @@ export function computeInterAnnotatorAgreement(
 export function computeSwapConsistency(
   comparisons: readonly ComparisonRecord[],
 ): SwapConsistencySummary {
-  const baseByTicketPair = new Map<string, ComparisonRecord>();
+  const baseByTicketAnnotatorPair = new Map<string, ComparisonRecord>();
+  const baseByAnnotatorPair = new Map<string, ComparisonRecord>();
   const checks: ComparisonRecord[] = [];
 
   for (const c of comparisons) {
     if (c.isConsistencyCheck) {
       checks.push(c);
     } else {
-      baseByTicketPair.set(`${c.ticketId}::${c.matchPairId}`, c);
+      baseByTicketAnnotatorPair.set(`${c.ticketId}::${c.annotatorId}::${c.matchPairId}`, c);
+      baseByAnnotatorPair.set(`${c.annotatorId}::${c.matchPairId}`, c);
     }
   }
 
@@ -724,7 +726,12 @@ export function computeSwapConsistency(
   >();
 
   for (const check of checks) {
-    const base = baseByTicketPair.get(`${check.ticketId}::${check.matchPairId}`);
+    // Prefer same-ticket base item for within-ticket checks; fall back to same
+    // annotator + canonical pair across tickets for cross-ticket swap checks.
+    const base =
+      baseByTicketAnnotatorPair.get(
+        `${check.ticketId}::${check.annotatorId}::${check.matchPairId}`,
+      ) ?? baseByAnnotatorPair.get(`${check.annotatorId}::${check.matchPairId}`);
     if (!base) continue;
 
     checkedPairCount += 1;

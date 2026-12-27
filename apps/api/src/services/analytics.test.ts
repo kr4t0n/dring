@@ -346,4 +346,105 @@ describe('Inter-annotator agreement metrics', () => {
     expect(matchesSummary[0]!.completionPct).toBe(66.7);
     expect(matchesSummary[0]!.swapConsistencyRate).toBe(0);
   });
+
+  it('scores cross-ticket swap consistency checks by annotator + pair without cross-matching different annotators', () => {
+    const records: ComparisonRecord[] = [
+      // Maya rates p1 in ticket t1 (AB -> A) and swapped check in ticket t5 (BA -> A: consistent)
+      makeRecord({
+        matchId: 'm-cross',
+        matchName: 'Cross-Ticket Wave',
+        matchPairId: 'p1',
+        ticketId: 't1',
+        ticketItemId: 'item-1',
+        annotatorId: 'a-maya',
+        annotatorName: 'Maya',
+        displayOrder: 'AB',
+        isConsistencyCheck: false,
+        rawOverallChoice: 'left',
+        canonicalOverallChoice: 'A',
+      }),
+      makeRecord({
+        matchId: 'm-cross',
+        matchName: 'Cross-Ticket Wave',
+        matchPairId: 'p1',
+        ticketId: 't5',
+        ticketItemId: 'item-2',
+        annotatorId: 'a-maya',
+        annotatorName: 'Maya',
+        displayOrder: 'BA',
+        isConsistencyCheck: true,
+        rawOverallChoice: 'right',
+        canonicalOverallChoice: 'A',
+      }),
+      // Noah rates p2 in ticket t2 (AB -> A) and swapped check in ticket t6 (BA -> B: inconsistent -> swap_fail)
+      makeRecord({
+        matchId: 'm-cross',
+        matchName: 'Cross-Ticket Wave',
+        matchPairId: 'p2',
+        ticketId: 't2',
+        ticketItemId: 'item-3',
+        annotatorId: 'a-noah',
+        annotatorName: 'Noah',
+        displayOrder: 'AB',
+        isConsistencyCheck: false,
+        rawOverallChoice: 'left',
+        canonicalOverallChoice: 'A',
+      }),
+      makeRecord({
+        matchId: 'm-cross',
+        matchName: 'Cross-Ticket Wave',
+        matchPairId: 'p2',
+        ticketId: 't6',
+        ticketItemId: 'item-4',
+        annotatorId: 'a-noah',
+        annotatorName: 'Noah',
+        displayOrder: 'BA',
+        isConsistencyCheck: true,
+        rawOverallChoice: 'left',
+        canonicalOverallChoice: 'B',
+      }),
+      // Unpaired check for Maya on p2 (she has no base rating for p2; must NOT match Noah's base!)
+      makeRecord({
+        matchId: 'm-cross',
+        matchName: 'Cross-Ticket Wave',
+        matchPairId: 'p2',
+        ticketId: 't5',
+        ticketItemId: 'item-5',
+        annotatorId: 'a-maya',
+        annotatorName: 'Maya',
+        displayOrder: 'BA',
+        isConsistencyCheck: true,
+        rawOverallChoice: 'right',
+        canonicalOverallChoice: 'A',
+      }),
+    ];
+
+    const swap = computeSwapConsistency(records);
+    expect(swap.checkedPairCount).toBe(2);
+    expect(swap.consistentCount).toBe(1);
+    expect(swap.consistencyRate).toBe(50);
+
+    const mayaSwap = swap.byAnnotator.find((a) => a.annotatorName === 'Maya')!;
+    const noahSwap = swap.byAnnotator.find((a) => a.annotatorName === 'Noah')!;
+    expect(mayaSwap).toMatchObject({ checkedCount: 1, consistentCount: 1, consistencyRate: 100 });
+    expect(noahSwap).toMatchObject({ checkedCount: 1, consistentCount: 0, consistencyRate: 0 });
+
+    const quality = computeAnnotatorQuality(records);
+    const mayaQ = quality.find((q) => q.annotatorName === 'Maya')!;
+    const noahQ = quality.find((q) => q.annotatorName === 'Noah')!;
+    expect(mayaQ.flags).not.toContain('swap_fail');
+    expect(noahQ.flags).toContain('swap_fail');
+
+    const matchesSummary = computeMatchHealthSummaries(
+      [{ id: 'm-cross', name: 'Cross-Ticket Wave', status: 'active' }],
+      [
+        { matchId: 'm-cross', status: 'approved' },
+        { matchId: 'm-cross', status: 'approved' },
+      ],
+      records,
+    );
+    expect(matchesSummary[0]!.swapChecked).toBe(2);
+    expect(matchesSummary[0]!.swapConsistent).toBe(1);
+    expect(matchesSummary[0]!.swapConsistencyRate).toBe(50);
+  });
 });

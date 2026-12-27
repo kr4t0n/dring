@@ -159,6 +159,7 @@ export function splitMatchPairsIntoTickets(
   const overlapCount = Math.max(1, config.overlapCount);
   const swapRatio = Math.min(1, Math.max(0, config.positionSwapRatio));
   const intraRepeatRatio = Math.min(0.5, Math.max(0, config.intraRepeatRatio));
+  const consistencyCheckScope = config.consistencyCheckScope ?? 'within_ticket';
 
   const uniquePairIds = [...new Set(matchPairIds)];
   const ticketsPerLayer = Math.max(1, Math.ceil(uniquePairIds.length / ticketSize));
@@ -203,9 +204,81 @@ export function splitMatchPairsIntoTickets(
       layerBuckets[bucketIdx]!.push({ matchPairId: pairId, displayOrder });
     });
 
-    for (const baseItems of layerBuckets) {
-      if (baseItems.length === 0) continue;
+    const nonEmptyBuckets = layerBuckets.filter((b) => b.length > 0);
+    const useCrossTicketChecks =
+      consistencyCheckScope === 'cross_ticket' && nonEmptyBuckets.length >= 2;
 
+    if (useCrossTicketChecks) {
+      const bucketCount = nonEmptyBuckets.length;
+      const offset = Math.max(1, Math.floor(bucketCount / 2));
+      const shuffledBuckets = nonEmptyBuckets.map((baseItems) =>
+        shuffleInPlace([...baseItems], rng),
+      );
+      const incomingChecks: Array<
+        Array<{ matchPairId: string; displayOrder: DisplayOrder; isConsistencyCheck: boolean }>
+      > = Array.from({ length: bucketCount }, () => []);
+
+      for (let b = 0; b < bucketCount; b++) {
+        const shuffledBase = shuffledBuckets[b]!;
+        const checkCount = Math.min(
+          shuffledBase.length,
+          Math.floor(shuffledBase.length * intraRepeatRatio),
+        );
+        const candidateIndices = Array.from({ length: shuffledBase.length }, (_, i) => i);
+        shuffleInPlace(candidateIndices, rng);
+
+        const targetBucketIdx = (b + offset) % bucketCount;
+        for (let c = 0; c < checkCount; c++) {
+          const source = shuffledBase[candidateIndices[c]!]!;
+          const swappedOrder: DisplayOrder = source.displayOrder === 'AB' ? 'BA' : 'AB';
+          incomingChecks[targetBucketIdx]!.push({
+            matchPairId: source.matchPairId,
+            displayOrder: swappedOrder,
+            isConsistencyCheck: true,
+          });
+        }
+      }
+
+      for (let b = 0; b < bucketCount; b++) {
+        const combined: Array<{
+          matchPairId: string;
+          displayOrder: DisplayOrder;
+          isConsistencyCheck: boolean;
+        }> = [
+          ...shuffledBuckets[b]!.map((item) => ({
+            matchPairId: item.matchPairId,
+            displayOrder: item.displayOrder,
+            isConsistencyCheck: false,
+          })),
+          ...incomingChecks[b]!,
+        ];
+        shuffleInPlace(combined, rng);
+
+        const numbered: PlannedTicketItem[] = combined.map((item, itemOrder) => {
+          totalItems += 1;
+          if (item.isConsistencyCheck) consistencyCheckTotal += 1;
+          else baseItemsTotal += 1;
+          if (item.displayOrder === 'AB') totalAb += 1;
+          else totalBa += 1;
+
+          return {
+            matchPairId: item.matchPairId,
+            itemOrder,
+            displayOrder: item.displayOrder,
+            isConsistencyCheck: item.isConsistencyCheck,
+          };
+        });
+
+        plannedTickets.push({
+          sequenceNumber: sequenceCounter++,
+          layerIndex: layer,
+          items: numbered,
+        });
+      }
+      continue;
+    }
+
+    for (const baseItems of nonEmptyBuckets) {
       const shuffledBase = shuffleInPlace([...baseItems], rng);
       const checkCount = Math.min(
         shuffledBase.length,

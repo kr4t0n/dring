@@ -1,4 +1,4 @@
-import type { MatchStatus, MatchType } from '@dring/shared';
+import type { ConsistencyCheckScope, MatchStatus, MatchType } from '@dring/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, RefreshCw } from 'lucide-react';
 import { useState } from 'react';
@@ -63,6 +63,8 @@ export function AdminMatchesTab() {
   const [overlapCount, setOverlapCount] = useState(2);
   const [positionSwapRatio, setPositionSwapRatio] = useState(0.5);
   const [intraRepeatRatio, setIntraRepeatRatio] = useState(0.15);
+  const [consistencyCheckScope, setConsistencyCheckScope] =
+    useState<ConsistencyCheckScope>('within_ticket');
   const [seed, setSeed] = useState(2026);
 
   const [preview, setPreview] = useState<MatchPreviewResponse | null>(null);
@@ -114,6 +116,7 @@ export function AdminMatchesTab() {
         overlapCount: Math.max(1, Math.min(10, Math.round(Number(overlapCount) || 2))),
         positionSwapRatio: Math.max(0, Math.min(1, Number(positionSwapRatio))),
         intraRepeatRatio: Math.max(0, Math.min(0.5, Number(intraRepeatRatio))),
+        consistencyCheckScope,
         seed: Number.isFinite(Number(seed)) ? Math.round(Number(seed)) : 2026,
       },
       generateTicketsNow: true,
@@ -307,7 +310,7 @@ export function AdminMatchesTab() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-6">
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-7">
             <Input
               label={t('adminMatches.maxPairsLabel')}
               type="number"
@@ -351,6 +354,14 @@ export function AdminMatchesTab() {
               value={intraRepeatRatio}
               onChange={(e) => setIntraRepeatRatio(Number(e.target.value))}
             />
+            <Select
+              label={t('adminMatches.swapCheckScopeLabel')}
+              value={consistencyCheckScope}
+              onChange={(e) => setConsistencyCheckScope(e.target.value as ConsistencyCheckScope)}
+            >
+              <option value="within_ticket">{t('adminMatches.swapCheckScopeWithin')}</option>
+              <option value="cross_ticket">{t('adminMatches.swapCheckScopeCross')}</option>
+            </Select>
             <Input
               label={t('adminMatches.seedLabel')}
               type="number"
@@ -533,6 +544,8 @@ export function AdminMatchesTab() {
                           matchDetailQuery.data.match.splitConfig.intraRepeatRatio * 100,
                         ),
                       })}
+                      {matchDetailQuery.data.match.splitConfig.consistencyCheckScope ===
+                        'cross_ticket' && ` (${t('adminMatches.swapCheckScopeCross')})`}
                     </span>
                   </div>
 

@@ -1,6 +1,6 @@
 export const en = {
   // App & Shell
-  'app.documentTitle': 'dring — Design Arena',
+  'app.documentTitle': 'dring',
   'app.subtitle': 'Design Arena',
   'app.loadingSession': 'Loading session...',
   'app.roleAccessRequiredTitle': 'Role access required',

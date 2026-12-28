@@ -449,6 +449,7 @@ export const en = {
   'benchmark.matrixAria': 'Pairwise model win-rate heatmap',
   'benchmark.colRowVsCol': 'Row vs Col',
   'benchmark.profileTitle': 'Multi-Dimensional Design Profile',
+  'benchmark.profileSubtitle': 'Per-dimension pairwise win rate (%) · ties count 0.5',
   'benchmark.entityLabel': 'MODEL',
   'benchmark.heroLabel': 'HIGHEST COMPOSITE',
   'benchmark.profileAria': 'Model multi-dimensional rubric profile',

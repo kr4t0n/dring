@@ -26,6 +26,7 @@ import {
 } from '../../lib/api';
 import { useAuth } from '../../lib/auth-context';
 import { useI18n } from '../../lib/i18n';
+import { computeParallelDomain } from './benchmark-helpers';
 
 export function BenchmarkPage() {
   const { hasRole } = useAuth();
@@ -78,15 +79,24 @@ export function BenchmarkPage() {
     return [floor, Math.max(floor + 100, ceil)];
   }, [data]);
 
+  const parallelDomain = useMemo<readonly [number, number]>(() => {
+    if (!data) return [0, 100];
+    return computeParallelDomain(
+      data.dimensionProfiles.flatMap((profile) =>
+        data.dimensions.map((d) => profile.scores[d.key]),
+      ),
+    );
+  }, [data]);
+
   const parallelDimensions = useMemo(() => {
     if (!data) return [];
     return data.dimensions.map((d) => ({
       label: tRubricDimension(d.key, d.label).shortLabel,
-      min: -2,
-      max: 2,
+      min: parallelDomain[0],
+      max: parallelDomain[1],
       scored: true,
     }));
-  }, [data, tRubricDimension]);
+  }, [data, parallelDomain, tRubricDimension]);
 
   const parallelData = useMemo(() => {
     if (!data) return [];
@@ -337,6 +347,7 @@ export function BenchmarkPage() {
 
             <Card className="xl:col-span-6">
               <CardTitle>{t('benchmark.profileTitle')}</CardTitle>
+              <CardSubtitle>{t('benchmark.profileSubtitle')}</CardSubtitle>
               <CardBody className="mt-2">
                 {hasParallelReadings ? (
                   <ParallelCoords
@@ -344,6 +355,7 @@ export function BenchmarkPage() {
                     dimensions={parallelDimensions}
                     entityLabel={t('benchmark.entityLabel')}
                     heroLabel={t('benchmark.heroLabel')}
+                    formatValue={(v) => `${v}%`}
                     aria-label={t('benchmark.profileAria')}
                   />
                 ) : (
@@ -377,7 +389,7 @@ export function BenchmarkPage() {
                               <TableCell key={d.key} numeric quiet>
                                 {val === null || val === undefined
                                   ? '—'
-                                  : `${val > 0 ? '+' : ''}${val.toFixed(2)}`}
+                                  : `${val.toFixed(1)}%`}
                               </TableCell>
                             );
                           })}

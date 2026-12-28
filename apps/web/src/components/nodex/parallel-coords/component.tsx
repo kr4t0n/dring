@@ -35,6 +35,7 @@ export interface ParallelCoordsProps {
   'aria-label'?: string;
   entityLabel?: string;
   heroLabel?: string;
+  formatValue?: (value: number) => string;
 }
 interface ProductPoint {
   index: number;
@@ -94,11 +95,13 @@ function ParallelScale({
   index,
   interval,
   onRange,
+  formatValue,
 }: {
   dimension: ParallelCoordsDimension;
   index: number;
   interval: Interval | undefined;
   onRange: (index: number, interval: Interval | null) => void;
+  formatValue: (value: number) => string;
 }) {
   const xScale = useXAxisScale();
   const yScale = useYAxisScale();
@@ -151,7 +154,7 @@ function ParallelScale({
             fontSize="calc(var(--nx-type-axis-size) * 6.5 / 8)"
             fontWeight="var(--nx-type-axis-weight)"
           >
-            {mark.value}
+            {formatValue(mark.value)}
           </text>
         ))}
         {interval && (
@@ -225,6 +228,7 @@ export function ParallelCoords({
   'aria-label': label = 'Products across parallel dimensions',
   entityLabel = 'PRODUCT',
   heroLabel = 'BEST ALL-ROUND',
+  formatValue = (value) => String(value),
 }: ParallelCoordsProps) {
   const { ref, ...motion } = useChartMotion(animate);
   const id = useId();
@@ -376,7 +380,7 @@ export function ParallelCoords({
                         ? dimensions
                             .map(
                               (dimension, index) =>
-                                `${dimension.label}: ${row.values![index]}`,
+                                `${dimension.label}: ${formatValue(row.values![index]!)}`,
                             )
                             .join(' · ')
                         : 'Unavailable'}
@@ -400,6 +404,7 @@ export function ParallelCoords({
                   index={index}
                   interval={ranges[index]}
                   onRange={setRange}
+                  formatValue={formatValue}
                 />
               ))}
             </ScatterChart>

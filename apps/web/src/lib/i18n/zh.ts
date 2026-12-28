@@ -435,6 +435,7 @@ export const zh: Record<TranslationKey, string> = {
   'benchmark.matrixAria': '模型两两胜率热力图',
   'benchmark.colRowVsCol': '行 vs 列',
   'benchmark.profileTitle': '多维设计画像',
+  'benchmark.profileSubtitle': '各维度两两对比胜率 (%) · 平局计 0.5',
   'benchmark.entityLabel': '模型',
   'benchmark.heroLabel': '综合最高',
   'benchmark.profileAria': '模型多维评审画像',

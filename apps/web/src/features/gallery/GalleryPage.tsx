@@ -7,6 +7,8 @@ import { Button } from '../../components/nodex/button/component';
 import { Card, CardBody, CardTitle } from '../../components/nodex/card/component';
 import { EmptyState } from '../../components/nodex/empty-state/component';
 import { Select } from '../../components/nodex/select/component';
+import { SlideImage } from '../../components/slide-viewer/SlideImage';
+import { GalleryGridSkeleton } from '../../components/ui/Skeleton';
 import {
   apiRequest,
   type ArtifactFiltersResponse,
@@ -161,7 +163,7 @@ export function GalleryPage() {
       )}
 
       {promptsQuery.isLoading ? (
-        <p className="text-muted">{t('gallery.loading')}</p>
+        <GalleryGridSkeleton label={t('gallery.loading')} />
       ) : promptStacks.length === 0 ? (
         <EmptyState title={t('gallery.emptyTitle')} hint={t('gallery.emptyHint')} />
       ) : (
@@ -212,10 +214,10 @@ export function GalleryPage() {
                     <CardBody className="mt-3 flex flex-1 flex-col gap-3">
                       <div className="overflow-hidden rounded-[10px] border border-grid bg-paper">
                         {stack.cover.imageUrl ? (
-                          <img
+                          <SlideImage
                             src={stack.cover.imageUrl}
                             alt={`${stack.cover.modelName} — ${stack.task.title}`}
-                            className="aspect-video w-full object-contain transition-opacity duration-control group-hover:opacity-90"
+                            loadedImgClassName="group-hover:opacity-90"
                             loading="lazy"
                           />
                         ) : (

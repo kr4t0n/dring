@@ -7,9 +7,10 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useI18n } from '../../lib/i18n';
 import { Button } from '../nodex/button/component';
+import { SlideImageSkeleton } from '../ui/Skeleton';
 
 export interface LightboxCompareSwitcher {
   activeSide: 'left' | 'right';
@@ -65,6 +66,17 @@ export function ImageLightbox({
   const [scale, setScale] = useState(MIN_SCALE);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
+  const [errorUrl, setErrorUrl] = useState<string | null>(null);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    setErrorUrl(null);
+    const img = imgRef.current;
+    if (img && img.complete && img.naturalWidth > 0) {
+      setLoadedUrl(imageUrl);
+    }
+  }, [open, imageUrl]);
 
   const scaleRef = useRef(scale);
   const offsetRef = useRef(offset);
@@ -289,6 +301,9 @@ export function ImageLightbox({
   const isZoomed = scale > MIN_SCALE;
   const zoomPercent = Math.round(scale * 100);
   const hasMultiSlide = Boolean(slideNav && slideNav.total > 1);
+  const isImageLoaded = loadedUrl === imageUrl;
+  const isImageError = errorUrl === imageUrl;
+  const isImageLoading = !isImageLoaded && !isImageError;
 
   return (
     <dialog
@@ -431,19 +446,37 @@ export function ImageLightbox({
                 : 'cursor-zoom-in',
             ].join(' ')}
           >
-            <img
-              ref={imgRef}
-              src={imageUrl}
-              alt={imageAlt}
-              draggable={false}
-              style={{
-                transform: `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${scale})`,
-              }}
-              className={[
-                'h-full w-full object-contain',
-                isDragging ? '' : 'transition-transform duration-150 ease-out',
-              ].join(' ')}
-            />
+            {isImageLoading && (
+              <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-paper p-6">
+                <div className="aspect-video max-h-full w-full max-w-[1120px] overflow-hidden rounded-[10px] border border-grid">
+                  <SlideImageSkeleton label={t('viewer.loadingImage')} />
+                </div>
+              </div>
+            )}
+
+            {isImageError ? (
+              <p className="text-[12px] text-muted">{t('viewer.imageLoadFailed')}</p>
+            ) : (
+              <img
+                key={imageUrl}
+                ref={imgRef}
+                src={imageUrl}
+                alt={imageAlt}
+                draggable={false}
+                onLoad={() => setLoadedUrl(imageUrl)}
+                onError={() => setErrorUrl(imageUrl)}
+                style={{
+                  transform: `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${scale})`,
+                }}
+                className={[
+                  'h-full w-full object-contain',
+                  isImageLoaded ? 'opacity-100' : 'opacity-0',
+                  isDragging
+                    ? 'transition-opacity duration-surface'
+                    : 'transition-[transform,opacity] duration-150 ease-out',
+                ].join(' ')}
+              />
+            )}
           </div>
         </div>
 

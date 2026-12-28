@@ -12,6 +12,8 @@ import { EmptyState } from '../../components/nodex/empty-state/component';
 import { Rule } from '../../components/nodex/rule/component';
 import { DualArtifactCompare } from '../../components/slide-viewer/DualArtifactCompare';
 import { SlideDeckViewer } from '../../components/slide-viewer/SlideDeckViewer';
+import { SlideImage } from '../../components/slide-viewer/SlideImage';
+import { GalleryPromptDetailSkeleton } from '../../components/ui/Skeleton';
 import {
   apiRequest,
   type GalleryArtifactDto,
@@ -96,7 +98,7 @@ export function GalleryPromptPage() {
       )}
 
       {detailQuery.isLoading ? (
-        <p className="text-muted">{t('gallery.promptLoading')}</p>
+        <GalleryPromptDetailSkeleton label={t('gallery.promptLoading')} />
       ) : !data || data.models.length === 0 ? (
         <EmptyState
           title={t('gallery.promptEmptyTitle')}
@@ -283,10 +285,10 @@ export function GalleryPromptPage() {
                             })}
                           >
                             {cover ? (
-                              <img
+                              <SlideImage
                                 src={cover}
                                 alt={`${artifact.model.name} — ${t('common.trial', { trial: artifact.trial })}`}
-                                className="aspect-video w-full object-contain transition-opacity duration-control group-hover:opacity-90"
+                                loadedImgClassName="group-hover:opacity-90"
                                 loading="lazy"
                               />
                             ) : (

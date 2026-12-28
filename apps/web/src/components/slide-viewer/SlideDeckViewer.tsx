@@ -4,6 +4,7 @@ import type { SignedPreviewSlide } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
 import { Button } from '../nodex/button/component';
 import { ImageLightbox } from './ImageLightbox';
+import { SlideImage } from './SlideImage';
 
 export interface SlideDeckViewerProps {
   title: string;
@@ -106,10 +107,9 @@ export function SlideDeckViewer({
               className="block w-full cursor-zoom-in focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink"
               aria-label={t('viewer.inspectSlideAria', { title, num: safeIndex + 1 })}
             >
-              <img
+              <SlideImage
                 src={currentSlide.imageUrl}
                 alt={t('viewer.slideAlt', { title, num: safeIndex + 1 })}
-                className="aspect-video w-full object-contain"
               />
             </button>
           </div>
@@ -141,11 +141,13 @@ export function SlideDeckViewer({
                         : 'border-grid opacity-75 hover:opacity-100',
                     ].join(' ')}
                   >
-                    <img
+                    <SlideImage
                       src={slide.imageUrl}
                       alt={t('viewer.thumbnailAlt', { title, num: idx + 1 })}
-                      className="h-full w-full object-cover"
+                      containerClassName="h-full w-full"
+                      imgClassName="h-full w-full object-cover"
                       loading="lazy"
+                      compactSkeleton
                     />
                   </button>
                 ))}
@@ -178,10 +180,9 @@ export function SlideDeckViewer({
                 idx === safeIndex ? 'border-ink' : 'border-grid hover:border-muted',
               ].join(' ')}
             >
-              <img
+              <SlideImage
                 src={slide.imageUrl}
                 alt={t('viewer.slideAlt', { title, num: idx + 1 })}
-                className="aspect-video w-full object-contain"
                 loading="lazy"
               />
               <div className="flex items-center justify-between border-t border-grid px-2.5 py-1 text-[9.5px] uppercase tracking-[0.08em] text-muted">

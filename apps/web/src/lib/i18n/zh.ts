@@ -180,6 +180,8 @@ export const zh: Record<TranslationKey, string> = {
   // Slide Viewer & Compare
   'viewer.artifactUnavailable': '作品暂不可用。',
   'viewer.noSlides': '暂无幻灯片预览。',
+  'viewer.loadingImage': '正在加载预览图片...',
+  'viewer.imageLoadFailed': '预览图片加载失败。',
   'viewer.syncStepping': '同步翻页',
   'viewer.stepSlides': '切换页面',
   'viewer.singleStage': '单页对比',

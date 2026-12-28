@@ -184,6 +184,8 @@ export const en = {
   // Slide Viewer & Compare
   'viewer.artifactUnavailable': 'Artifact unavailable.',
   'viewer.noSlides': 'No slide previews available.',
+  'viewer.loadingImage': 'Loading preview image...',
+  'viewer.imageLoadFailed': 'Failed to load preview image.',
   'viewer.syncStepping': 'Sync slide stepping',
   'viewer.stepSlides': 'Step slides',
   'viewer.singleStage': 'Single Stage',

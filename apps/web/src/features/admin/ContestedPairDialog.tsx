@@ -9,6 +9,7 @@ import { Button } from '../../components/nodex/button/component';
 import { Dialog } from '../../components/nodex/dialog/component';
 import { Rule } from '../../components/nodex/rule/component';
 import { DualArtifactCompare } from '../../components/slide-viewer/DualArtifactCompare';
+import { ContestedPairSkeleton } from '../../components/ui/Skeleton';
 import {
   apiRequest,
   type AdminPairAnnotationDto,
@@ -191,7 +192,7 @@ export function ContestedPairDialog({
           )}
 
           {pairQuery.isLoading ? (
-            <p className="py-8 text-[12px] text-muted">{t('adminAnalytics.pairInspectLoading')}</p>
+            <ContestedPairSkeleton label={t('adminAnalytics.pairInspectLoading')} />
           ) : detail ? (
             <>
               {/* Prompt + Canonical Vote Split */}

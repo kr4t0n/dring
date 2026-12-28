@@ -14,6 +14,7 @@ import { Stat, StatGroup } from '../../components/nodex/stat/component';
 import { Status } from '../../components/nodex/status/component';
 import { Textarea } from '../../components/nodex/textarea/component';
 import { DualArtifactCompare } from '../../components/slide-viewer/DualArtifactCompare';
+import { TicketWorkspaceSkeleton } from '../../components/ui/Skeleton';
 import { ApiError, apiRequest, type ReviewWorkspaceResponse } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
 
@@ -71,7 +72,7 @@ export function ReviewInspectPage() {
   });
 
   if (reviewQuery.isLoading) {
-    return <p className="text-muted">{t('reviewInspect.loading')}</p>;
+    return <TicketWorkspaceSkeleton label={t('reviewInspect.loading')} showStats />;
   }
 
   const data = reviewQuery.data;

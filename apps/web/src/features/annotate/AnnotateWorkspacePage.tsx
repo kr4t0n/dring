@@ -19,6 +19,7 @@ import { Rule } from '../../components/nodex/rule/component';
 import { Status } from '../../components/nodex/status/component';
 import { Textarea } from '../../components/nodex/textarea/component';
 import { DualArtifactCompare } from '../../components/slide-viewer/DualArtifactCompare';
+import { TicketWorkspaceSkeleton } from '../../components/ui/Skeleton';
 import {
   ApiError,
   apiRequest,
@@ -241,7 +242,7 @@ export function AnnotateWorkspacePage() {
   }, [activeIndex, items.length, isEditable, updateCurrentDraft]);
 
   if (workspaceQuery.isLoading) {
-    return <p className="text-muted">{t('workspace.loading')}</p>;
+    return <TicketWorkspaceSkeleton label={t('workspace.loading')} />;
   }
 
   if (workspaceQuery.isError || !workspace || !currentItem) {

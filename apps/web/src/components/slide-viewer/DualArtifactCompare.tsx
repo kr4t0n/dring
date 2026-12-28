@@ -6,6 +6,7 @@ import { Kbd } from '../nodex/code/component';
 import { Switch } from '../nodex/switch/component';
 import { ImageLightbox } from './ImageLightbox';
 import { SlideDeckViewer } from './SlideDeckViewer';
+import { SlideImage } from './SlideImage';
 
 export interface CompareSide {
   title: string;
@@ -64,7 +65,7 @@ function renderArtifactPreview(
           <div className="mt-3 space-y-3">
             {side.preview.sheets.map((s) => (
               <figure key={s.name} className="overflow-hidden rounded-[10px] border border-grid">
-                <img src={s.previewImageUrl} alt={s.name} className="w-full object-contain" />
+                <SlideImage src={s.previewImageUrl} alt={s.name} />
                 <figcaption className="border-t border-grid px-3 py-1.5 text-[10px] uppercase tracking-[0.08em] text-muted">
                   {s.name}
                 </figcaption>
@@ -82,12 +83,12 @@ function renderArtifactPreview(
           </div>
           <div className="mt-3 space-y-3">
             {side.preview.screenshotUrls.map((url, idx) => (
-              <img
-                key={url}
-                src={url}
-                alt={t('viewer.captureAlt', { title: side.title, num: idx + 1 })}
-                className="w-full rounded-[10px] border border-grid object-contain"
-              />
+              <div key={url} className="overflow-hidden rounded-[10px] border border-grid">
+                <SlideImage
+                  src={url}
+                  alt={t('viewer.captureAlt', { title: side.title, num: idx + 1 })}
+                />
+              </div>
             ))}
           </div>
         </div>

@@ -49,6 +49,9 @@ export const zh: Record<TranslationKey, string> = {
   'common.allModels': '全部模型',
   'common.task': '任务',
   'common.allTasks': '全部任务',
+  'common.scope': '数据范围',
+  'common.scopeApprovedOnly': '仅已通过',
+  'common.scopeIncludeUnapproved': '含未审核',
 
   // Roles
   'role.annotator': '标注员',
@@ -399,7 +402,6 @@ export const zh: Record<TranslationKey, string> = {
   // Benchmark
   'benchmark.kicker': '观察者 · 官方基准',
   'benchmark.heading': '模型设计排行榜',
-  'benchmark.includeUnapproved': '包含未审核数据',
   'benchmark.loadErrorTitle': '排行榜加载失败',
   'benchmark.loadErrorFallback': '加载基准统计数据时发生意外错误。',
   'benchmark.loading': '正在计算布拉德利-特里评分与置信区间...',
@@ -507,7 +509,6 @@ export const zh: Record<TranslationKey, string> = {
   'admin.tab.ingest': '数据导入',
 
   // Admin Analytics
-  'adminAnalytics.includeSubmitted': '包含已提交/未审核',
   'adminAnalytics.loadErrorTitle': '质量分析加载失败',
   'adminAnalytics.loadErrorFallback': '加载分析数据时发生意外错误。',
   'adminAnalytics.loading': '正在计算一致性、换位稳定性与位置偏移指标...',

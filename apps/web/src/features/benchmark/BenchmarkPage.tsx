@@ -9,7 +9,7 @@ import { RangeCapsules } from '../../components/nodex/range-capsules/component';
 import { Rule } from '../../components/nodex/rule/component';
 import { Select } from '../../components/nodex/select/component';
 import { Stat, StatGroup } from '../../components/nodex/stat/component';
-import { Switch } from '../../components/nodex/switch/component';
+import { ReviewScopeToggle } from '../../components/layout/ReviewScopeToggle';
 import {
   Table,
   TableBody,
@@ -142,13 +142,10 @@ export function BenchmarkPage() {
           </Select>
 
           {isAdmin && (
-            <div className="pb-1">
-              <Switch
-                label={t('benchmark.includeUnapproved')}
-                checked={includeUnapproved}
-                onChange={(e) => setIncludeUnapproved(e.target.checked)}
-              />
-            </div>
+            <ReviewScopeToggle
+              includeUnapproved={includeUnapproved}
+              onChange={setIncludeUnapproved}
+            />
           )}
         </div>
       </header>

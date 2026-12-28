@@ -48,6 +48,9 @@ export const en = {
   'common.allModels': 'All models',
   'common.task': 'Task',
   'common.allTasks': 'All tasks',
+  'common.scope': 'Scope',
+  'common.scopeApprovedOnly': 'Approved',
+  'common.scopeIncludeUnapproved': '+ Unapproved',
 
   // Roles
   'role.annotator': 'annotator',
@@ -412,7 +415,6 @@ export const en = {
   // Benchmark
   'benchmark.kicker': 'Viewer · Official Benchmark',
   'benchmark.heading': 'Model Design Leaderboard',
-  'benchmark.includeUnapproved': 'Include unapproved',
   'benchmark.loadErrorTitle': 'Failed to load benchmark',
   'benchmark.loadErrorFallback': 'Unexpected error loading benchmark statistics.',
   'benchmark.loading': 'Computing Bradley-Terry ratings and confidence intervals...',
@@ -522,7 +524,6 @@ export const en = {
   'admin.tab.ingest': 'Data Ingestion',
 
   // Admin Analytics
-  'adminAnalytics.includeSubmitted': 'Include submitted/unapproved',
   'adminAnalytics.loadErrorTitle': 'Failed to load quality analytics',
   'adminAnalytics.loadErrorFallback': 'Unexpected error loading analytics.',
   'adminAnalytics.loading': 'Computing agreement, consistency, and position-bias diagnostics...',

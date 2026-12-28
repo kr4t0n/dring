@@ -749,7 +749,15 @@ export function AdminUsersTab() {
             <p className="text-[11.5px] text-muted">{t('adminUsers.inviteEmpty')}</p>
           ) : (
             <div className="overflow-x-auto">
-              <Table>
+              <Table className="min-w-[880px] table-fixed">
+                <colgroup>
+                  <col className="w-[25%]" />
+                  <col className="w-[18%]" />
+                  <col className="w-[9%]" />
+                  <col className="w-[16%]" />
+                  <col className="w-[12%]" />
+                  <col className="w-[20%]" />
+                </colgroup>
                 <TableHeader>
                   <TableRow>
                     <TableHead>{t('adminUsers.inviteColCode')}</TableHead>
@@ -764,16 +772,24 @@ export function AdminUsersTab() {
                   {invites.map((inv) => (
                     <TableRow key={inv.id}>
                       <TableCell>
-                        <div className="space-y-0.5">
+                        <div className="min-w-0 space-y-0.5">
                           <Code>{inv.code}</Code>
-                          <p className="text-[11px] font-medium text-ink">{inv.label}</p>
+                          <p className="truncate text-[11px] font-medium text-ink" title={inv.label}>
+                            {inv.label}
+                          </p>
                           {inv.allowedEmailDomains.length > 0 && (
-                            <p className="font-mono text-[9.5px] text-muted">
+                            <p
+                              className="truncate font-mono text-[9.5px] text-muted"
+                              title={inv.allowedEmailDomains.join(', ')}
+                            >
                               {inv.allowedEmailDomains.join(', ')}
                             </p>
                           )}
                           {inv.managers.length > 0 && (
-                            <p className="text-[10px] text-muted">
+                            <p
+                              className="truncate text-[10px] text-muted"
+                              title={inv.managers.map((m) => m.name).join(', ')}
+                            >
                               {t('adminUsers.inviteManagerNote', {
                                 names: inv.managers.map((m) => m.name).join(', '),
                               })}
@@ -795,27 +811,29 @@ export function AdminUsersTab() {
                           ))}
                         </div>
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="whitespace-nowrap">
                         <span className="font-mono text-[11.5px] tabular-nums text-ink">
                           {inv.usedCount} / {inv.maxUses}
                         </span>
                       </TableCell>
                       <TableCell>
-                        <div className="space-y-0.5 text-[11px]">
-                          <p className="text-ink">
+                        <div className="min-w-0 space-y-0.5 text-[11px]">
+                          <p className="truncate text-ink">
                             {inv.requireApproval
                               ? t('adminUsers.invitePolicyApproval')
                               : t('adminUsers.invitePolicyInstant')}
                           </p>
                           {inv.expiresAt && (
-                            <p className="text-[10px] text-muted">
+                            <p className="truncate text-[10px] text-muted">
                               {formatDateTime(inv.expiresAt)}
                             </p>
                           )}
                         </div>
                       </TableCell>
-                      <TableCell>{renderInviteStatus(inv)}</TableCell>
-                      <TableCell numeric>
+                      <TableCell className="whitespace-nowrap">
+                        {renderInviteStatus(inv)}
+                      </TableCell>
+                      <TableCell numeric className="whitespace-nowrap">
                         <div className="inline-flex items-center justify-end gap-1.5">
                           {inv.status === 'active' && (
                             <>
@@ -1039,7 +1057,15 @@ export function AdminUsersTab() {
           )}
 
           <div className="overflow-x-auto">
-            <Table>
+            <Table className="min-w-[1060px] table-fixed">
+              <colgroup>
+                <col className="w-[18%]" />
+                <col className="w-[24%]" />
+                <col className="w-[9%]" />
+                <col className="w-[18%]" />
+                <col className="w-[17%]" />
+                <col className="w-[14%]" />
+              </colgroup>
               <TableHeader>
                 <TableRow>
                   <TableHead>{t('adminUsers.colUser')}</TableHead>
@@ -1056,11 +1082,18 @@ export function AdminUsersTab() {
                 return (
                   <TableRow key={u.id}>
                     <TableCell>
-                      <div className="space-y-0.5">
-                        <p className="font-medium text-ink">{u.name}</p>
-                        <p className="font-mono text-[10px] text-muted">{u.email}</p>
+                      <div className="min-w-0 space-y-0.5">
+                        <p className="truncate font-medium text-ink" title={u.name}>
+                          {u.name}
+                        </p>
+                        <p className="truncate font-mono text-[10px] text-muted" title={u.email}>
+                          {u.email}
+                        </p>
                         {u.inviteLabel && (
-                          <p className="text-[9.5px] text-muted">
+                          <p
+                            className="truncate text-[9.5px] text-muted"
+                            title={u.inviteLabel}
+                          >
                             {t('adminUsers.inviteSource', { label: u.inviteLabel })}
                           </p>
                         )}
@@ -1076,7 +1109,7 @@ export function AdminUsersTab() {
                     </TableCell>
                     <TableCell>
                       {isEditing ? (
-                        <div className="min-w-[240px] max-w-sm space-y-2">
+                        <div className="w-full space-y-2">
                           <Textarea
                             aria-label={t('adminUsers.editBackgroundAria', { name: u.name })}
                             placeholder={t('adminUsers.backgroundPlaceholder')}
@@ -1110,9 +1143,9 @@ export function AdminUsersTab() {
                           </div>
                         </div>
                       ) : (
-                        <div className="flex max-w-xs items-start justify-between gap-3">
+                        <div className="flex min-w-0 items-start justify-between gap-3">
                           <p
-                            className={`text-[11.5px] leading-snug ${
+                            className={`min-w-0 break-words text-[11.5px] leading-snug ${
                               u.background ? 'text-ink' : 'italic text-muted'
                             }`}
                           >
@@ -1120,6 +1153,7 @@ export function AdminUsersTab() {
                           </p>
                           <Button
                             variant="quiet"
+                            className="shrink-0"
                             aria-label={t('adminUsers.editBackgroundAria', { name: u.name })}
                             disabled={updateUserMutation.isPending}
                             onClick={() => startEditingBackground(u)}
@@ -1129,7 +1163,7 @@ export function AdminUsersTab() {
                         </div>
                       )}
                     </TableCell>
-                    <TableCell>{renderUserStatus(u)}</TableCell>
+                    <TableCell className="whitespace-nowrap">{renderUserStatus(u)}</TableCell>
                     <TableCell>
                       <div className="flex flex-wrap gap-1.5">
                         {ALL_ROLES.map((role) => {
@@ -1149,7 +1183,7 @@ export function AdminUsersTab() {
                       </div>
                     </TableCell>
                     <TableCell>
-                      <div className="flex max-w-[240px] flex-wrap items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         {u.managers.map((mgr) => (
                           <Badge key={mgr.id} variant="outline">
                             <span className="inline-flex items-center gap-1">
@@ -1183,7 +1217,7 @@ export function AdminUsersTab() {
                         ) ? (
                           <select
                             aria-label={t('adminUsers.assignManagerAria', { name: u.name })}
-                            className="nx-select nx-select--auto max-w-[155px] text-[11px]"
+                            className="nx-select nx-select--auto max-w-full text-[11px]"
                             value=""
                             disabled={updateUserMutation.isPending}
                             onChange={(e) => {
@@ -1215,7 +1249,7 @@ export function AdminUsersTab() {
                         ) : null}
                       </div>
                     </TableCell>
-                    <TableCell numeric>
+                    <TableCell numeric className="whitespace-nowrap">
                       {u.approvalStatus === 'pending' ? (
                         <div className="inline-flex items-center justify-end gap-1.5">
                           <Button

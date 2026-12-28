@@ -121,7 +121,17 @@ export function ReviewQueuePage() {
                 {t('review.recentlyReviewed')}
               </h2>
               <div className="overflow-x-auto">
-                <Table interactive>
+                <Table interactive className="min-w-[820px] table-fixed">
+                  <colgroup>
+                    <col className="w-[8%]" />
+                    <col className="w-[24%]" />
+                    <col className="w-[18%]" />
+                    <col className="w-[7%]" />
+                    <col className="w-[11%]" />
+                    <col className="w-[12%]" />
+                    <col className="w-[12%]" />
+                    <col className="w-[8%]" />
+                  </colgroup>
                   <TableHeader>
                     <TableRow>
                       <TableHead>{t('review.colTicket')}</TableHead>
@@ -129,7 +139,7 @@ export function ReviewQueuePage() {
                       <TableHead>{t('review.colAnnotator')}</TableHead>
                       <TableHead numeric>{t('review.colRev')}</TableHead>
                       <TableHead numeric>{t('review.colMedianTime')}</TableHead>
-                      <TableHead>{t('review.colLrOther')}</TableHead>
+                      <TableHead className="pl-5">{t('review.colLrOther')}</TableHead>
                       <TableHead>{t('review.colStatus')}</TableHead>
                       <TableHead />
                     </TableRow>
@@ -137,16 +147,24 @@ export function ReviewQueuePage() {
                   <TableBody>
                     {completed.map((tk) => (
                       <TableRow key={tk.id}>
-                        <TableCell>#{tk.sequenceNumber}</TableCell>
-                        <TableCell>{tk.matchName}</TableCell>
-                        <TableCell>{tk.annotator?.name ?? '—'}</TableCell>
-                        <TableCell numeric>{tk.revision}</TableCell>
-                        <TableCell numeric>{formatSeconds(tk.medianTimeMs)}</TableCell>
-                        <TableCell>
+                        <TableCell className="whitespace-nowrap">#{tk.sequenceNumber}</TableCell>
+                        <TableCell className="truncate" title={tk.matchName}>
+                          {tk.matchName}
+                        </TableCell>
+                        <TableCell className="truncate" title={tk.annotator?.name ?? undefined}>
+                          {tk.annotator?.name ?? '—'}
+                        </TableCell>
+                        <TableCell numeric className="whitespace-nowrap">
+                          {tk.revision}
+                        </TableCell>
+                        <TableCell numeric className="whitespace-nowrap">
+                          {formatSeconds(tk.medianTimeMs)}
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap pl-5">
                           {tk.leftRightRatio.left} / {tk.leftRightRatio.right} /{' '}
                           {tk.leftRightRatio.other}
                         </TableCell>
-                        <TableCell>
+                        <TableCell className="whitespace-nowrap">
                           <Status
                             state={
                               tk.status === 'approved'
@@ -159,7 +177,7 @@ export function ReviewQueuePage() {
                             {tTicketStatus(tk.status)}
                           </Status>
                         </TableCell>
-                        <TableCell numeric>
+                        <TableCell numeric className="whitespace-nowrap">
                           <Button variant="quiet" onClick={() => navigate(`/review/${tk.id}`)}>
                             {t('common.view')}
                           </Button>

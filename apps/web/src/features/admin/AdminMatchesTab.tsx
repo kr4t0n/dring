@@ -574,13 +574,20 @@ export function AdminMatchesTab() {
                 )}
 
                 <div className="overflow-x-auto">
-                  <Table>
+                  <Table className="min-w-[780px] table-fixed">
+                    <colgroup>
+                      <col className="w-[18%]" />
+                      <col className="w-[13%]" />
+                      <col className="w-[15%]" />
+                      <col className="w-[28%]" />
+                      <col className="w-[26%]" />
+                    </colgroup>
                     <TableHeader>
                       <TableRow>
                         <TableHead>{t('adminMatches.colTicket')}</TableHead>
                         <TableHead>{t('adminMatches.colStatus')}</TableHead>
                         <TableHead numeric>{t('adminMatches.colItemsStats')}</TableHead>
-                        <TableHead>{t('adminMatches.colAnnotator')}</TableHead>
+                        <TableHead className="pl-5">{t('adminMatches.colAnnotator')}</TableHead>
                         <TableHead>{t('adminMatches.colReviewer')}</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -588,8 +595,8 @@ export function AdminMatchesTab() {
                       {matchDetailQuery.data.tickets.map((tk) => (
                         <TableRow key={tk.id}>
                           <TableCell>
-                            <div className="space-y-1">
-                              <span className="font-mono font-bold text-ink">
+                            <div className="min-w-0 space-y-1">
+                              <span className="whitespace-nowrap font-mono font-bold text-ink">
                                 #{tk.sequenceNumber} (r{tk.revision})
                               </span>
                               {tk.domains.length > 0 && (
@@ -603,22 +610,22 @@ export function AdminMatchesTab() {
                               )}
                             </div>
                           </TableCell>
-                          <TableCell>
+                          <TableCell className="whitespace-nowrap">
                             <Status state={ticketStatusState(tk.status)}>
                               {tTicketStatus(tk.status)}
                             </Status>
                           </TableCell>
-                          <TableCell numeric quiet>
+                          <TableCell numeric quiet className="whitespace-nowrap">
                             {tk.itemStats.total} ({tk.itemStats.ab}/{tk.itemStats.ba}/
                             {tk.itemStats.checks})
                           </TableCell>
-                          <TableCell>
-                            <div className="space-y-1">
+                          <TableCell className="pl-5">
+                            <div className="min-w-0 space-y-1">
                               <select
                                 aria-label={t('adminMatches.assignAnnotatorAria', {
                                   num: tk.sequenceNumber,
                                 })}
-                                className="nx-select nx-select--auto max-w-[260px] text-[11px]"
+                                className="nx-select max-w-full text-[11px]"
                                 value={tk.annotatorId ?? ''}
                                 disabled={assignTicketMutation.isPending || tk.status === 'aborted'}
                                 onChange={(e) =>
@@ -636,7 +643,10 @@ export function AdminMatchesTab() {
                                 ))}
                               </select>
                               {tk.annotator?.background && (
-                                <p className="max-w-[260px] text-[10.5px] leading-snug text-muted">
+                                <p
+                                  className="truncate text-[10.5px] leading-snug text-muted"
+                                  title={tk.annotator.background}
+                                >
                                   {tk.annotator.background}
                                 </p>
                               )}
@@ -647,7 +657,7 @@ export function AdminMatchesTab() {
                               aria-label={t('adminMatches.assignReviewerAria', {
                                 num: tk.sequenceNumber,
                               })}
-                              className="nx-select nx-select--auto max-w-[240px] text-[11px]"
+                              className="nx-select max-w-full text-[11px]"
                               value={tk.reviewerId ?? ''}
                               disabled={assignTicketMutation.isPending || tk.status === 'aborted'}
                               onChange={(e) =>

@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { Alert } from '../../components/nodex/alert/component';
 import { Card, CardBody, CardSubtitle, CardTitle } from '../../components/nodex/card/component';
@@ -57,6 +57,7 @@ export function BenchmarkPage() {
       const qs = params.toString();
       return apiRequest<BenchmarkResponse>(`/api/benchmark${qs ? `?${qs}` : ''}`);
     },
+    placeholderData: keepPreviousData,
   });
 
   const data = benchmarkQuery.data;
@@ -210,10 +211,19 @@ export function BenchmarkPage() {
             <Card className="xl:col-span-7">
               <CardTitle>{t('benchmark.standingsTitle')}</CardTitle>
               <CardBody className="mt-4 overflow-x-auto">
-                <Table>
+                <Table className="min-w-[660px] table-fixed">
+                  <colgroup>
+                    <col className="w-[5%]" />
+                    <col className="w-[31%]" />
+                    <col className="w-[9%]" />
+                    <col className="w-[14%]" />
+                    <col className="w-[10%]" />
+                    <col className="w-[22%]" />
+                    <col className="w-[9%]" />
+                  </colgroup>
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="w-8">#</TableHead>
+                      <TableHead>#</TableHead>
                       <TableHead>{t('benchmark.colModel')}</TableHead>
                       <TableHead numeric>{t('benchmark.colElo')}</TableHead>
                       <TableHead numeric>{t('benchmark.colCi')}</TableHead>
@@ -225,21 +235,30 @@ export function BenchmarkPage() {
                   <TableBody>
                     {data.leaderboard.map((row, idx) => (
                       <TableRow key={row.modelName} strong={idx === 0}>
-                        <TableCell className="tabular-nums">{idx + 1}</TableCell>
-                        <TableCell className="font-medium text-ink">{row.modelName}</TableCell>
-                        <TableCell numeric>
+                        <TableCell className="whitespace-nowrap tabular-nums">{idx + 1}</TableCell>
+                        <TableCell
+                          className="truncate font-medium text-ink"
+                          title={row.modelName}
+                        >
+                          {row.modelName}
+                        </TableCell>
+                        <TableCell numeric className="whitespace-nowrap">
                           <span className="font-mono font-bold text-ink">
                             {Math.round(row.elo)}
                           </span>
                         </TableCell>
-                        <TableCell numeric quiet>
+                        <TableCell numeric quiet className="whitespace-nowrap">
                           {Math.round(row.ciLow)}–{Math.round(row.ciHigh)}
                         </TableCell>
-                        <TableCell numeric>{row.winRate.toFixed(1)}%</TableCell>
-                        <TableCell numeric quiet>
+                        <TableCell numeric className="whitespace-nowrap">
+                          {row.winRate.toFixed(1)}%
+                        </TableCell>
+                        <TableCell numeric quiet className="whitespace-nowrap">
                           {row.wins} / {row.losses} / {row.ties} / {row.bothBad}
                         </TableCell>
-                        <TableCell numeric>{row.totalComparisons}</TableCell>
+                        <TableCell numeric className="whitespace-nowrap">
+                          {row.totalComparisons}
+                        </TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -308,12 +327,28 @@ export function BenchmarkPage() {
 
                 {data.winRateMatrix.models.length > 0 && (
                   <div className="mt-4 overflow-x-auto border-t border-grid pt-4">
-                    <Table>
+                    <Table
+                      className="table-fixed"
+                      style={{
+                        minWidth: `${176 + data.winRateMatrix.models.length * 116}px`,
+                      }}
+                    >
+                      <colgroup>
+                        <col className="w-[176px]" />
+                        {data.winRateMatrix.models.map((m) => (
+                          <col key={m} />
+                        ))}
+                      </colgroup>
                       <TableHeader>
                         <TableRow>
                           <TableHead>{t('benchmark.colRowVsCol')}</TableHead>
                           {data.winRateMatrix.models.map((m) => (
-                            <TableHead key={m} numeric>
+                            <TableHead
+                              key={m}
+                              numeric
+                              className="truncate pl-3"
+                              title={m}
+                            >
                               {m}
                             </TableHead>
                           ))}
@@ -322,12 +357,22 @@ export function BenchmarkPage() {
                       <TableBody>
                         {data.winRateMatrix.models.map((rowModel, rIdx) => (
                           <TableRow key={rowModel}>
-                            <TableCell className="font-medium text-ink">{rowModel}</TableCell>
+                            <TableCell
+                              className="truncate font-medium text-ink"
+                              title={rowModel}
+                            >
+                              {rowModel}
+                            </TableCell>
                             {data.winRateMatrix.models.map((colModel, cIdx) => {
                               const cell = data.winRateMatrix.counts[rIdx]?.[cIdx];
                               const pct = data.winRateMatrix.matrix[rIdx]?.[cIdx];
                               return (
-                                <TableCell key={colModel} numeric quiet>
+                                <TableCell
+                                  key={colModel}
+                                  numeric
+                                  quiet
+                                  className="whitespace-nowrap pl-3"
+                                >
                                   {rIdx === cIdx
                                     ? '—'
                                     : cell && cell.total > 0
@@ -366,27 +411,54 @@ export function BenchmarkPage() {
                 )}
 
                 <div className="mt-4 overflow-x-auto border-t border-grid pt-4">
-                  <Table>
+                  <Table
+                    className="table-fixed"
+                    style={{
+                      minWidth: `${180 + data.dimensions.length * 104}px`,
+                    }}
+                  >
+                    <colgroup>
+                      <col className="w-[180px]" />
+                      {data.dimensions.map((d) => (
+                        <col key={d.key} />
+                      ))}
+                    </colgroup>
                     <TableHeader>
                       <TableRow>
                         <TableHead>{t('benchmark.colModel')}</TableHead>
-                        {data.dimensions.map((d) => (
-                          <TableHead key={d.key} numeric>
-                            {tRubricDimension(d.key, d.label).label}
-                          </TableHead>
-                        ))}
+                        {data.dimensions.map((d) => {
+                          const dimLabel = tRubricDimension(d.key, d.label).label;
+                          return (
+                            <TableHead
+                              key={d.key}
+                              numeric
+                              className="truncate pl-3"
+                              title={dimLabel}
+                            >
+                              {dimLabel}
+                            </TableHead>
+                          );
+                        })}
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {data.dimensionProfiles.map((profile) => (
                         <TableRow key={profile.modelName}>
-                          <TableCell className="font-medium text-ink">
+                          <TableCell
+                            className="truncate font-medium text-ink"
+                            title={profile.modelName}
+                          >
                             {profile.modelName}
                           </TableCell>
                           {data.dimensions.map((d) => {
                             const val = profile.scores[d.key];
                             return (
-                              <TableCell key={d.key} numeric quiet>
+                              <TableCell
+                                key={d.key}
+                                numeric
+                                quiet
+                                className="whitespace-nowrap pl-3"
+                              >
                                 {val === null || val === undefined
                                   ? '—'
                                   : `${val.toFixed(1)}%`}
@@ -423,10 +495,16 @@ export function BenchmarkPage() {
                     {t('benchmark.modelsEvaluated', { count: group.rankings.length })}
                   </CardSubtitle>
                   <CardBody className="mt-3 overflow-x-auto">
-                    <Table>
+                    <Table className="min-w-[360px] table-fixed">
+                      <colgroup>
+                        <col className="w-[10%]" />
+                        <col className="w-[56%]" />
+                        <col className="w-[20%]" />
+                        <col className="w-[14%]" />
+                      </colgroup>
                       <TableHeader>
                         <TableRow>
-                          <TableHead className="w-8">#</TableHead>
+                          <TableHead>#</TableHead>
                           <TableHead>{t('benchmark.colModel')}</TableHead>
                           <TableHead numeric>{t('benchmark.colWinPct')}</TableHead>
                           <TableHead numeric>{t('benchmark.colN')}</TableHead>
@@ -435,14 +513,21 @@ export function BenchmarkPage() {
                       <TableBody>
                         {group.rankings.map((row, idx) => (
                           <TableRow key={`${group.domain}-${row.modelName}`} strong={idx === 0}>
-                            <TableCell className="tabular-nums">{idx + 1}</TableCell>
-                            <TableCell className="font-medium text-ink">{row.modelName}</TableCell>
-                            <TableCell numeric>
+                            <TableCell className="whitespace-nowrap tabular-nums">
+                              {idx + 1}
+                            </TableCell>
+                            <TableCell
+                              className="truncate font-medium text-ink"
+                              title={row.modelName}
+                            >
+                              {row.modelName}
+                            </TableCell>
+                            <TableCell numeric className="whitespace-nowrap">
                               <span className="font-mono font-bold text-ink">
                                 {row.winRate.toFixed(1)}%
                               </span>
                             </TableCell>
-                            <TableCell numeric quiet>
+                            <TableCell numeric quiet className="whitespace-nowrap">
                               {row.comparisons}
                             </TableCell>
                           </TableRow>
@@ -462,7 +547,14 @@ export function BenchmarkPage() {
               <Card>
                 <CardTitle>{t('benchmark.trialVarianceTitle')}</CardTitle>
                 <CardBody className="mt-4 overflow-x-auto">
-                  <Table>
+                  <Table className="min-w-[580px] table-fixed">
+                    <colgroup>
+                      <col className="w-[32%]" />
+                      <col className="w-[16%]" />
+                      <col className="w-[20%]" />
+                      <col className="w-[18%]" />
+                      <col className="w-[14%]" />
+                    </colgroup>
                     <TableHeader>
                       <TableRow>
                         <TableHead>{t('benchmark.colModel')}</TableHead>
@@ -475,14 +567,25 @@ export function BenchmarkPage() {
                     <TableBody>
                       {data.sameModelTrialVariance.map((row) => (
                         <TableRow key={row.modelName}>
-                          <TableCell className="font-medium text-ink">{row.modelName}</TableCell>
-                          <TableCell numeric>{row.total}</TableCell>
-                          <TableCell numeric>
+                          <TableCell
+                            className="truncate font-medium text-ink"
+                            title={row.modelName}
+                          >
+                            {row.modelName}
+                          </TableCell>
+                          <TableCell numeric className="whitespace-nowrap">
+                            {row.total}
+                          </TableCell>
+                          <TableCell numeric className="whitespace-nowrap">
                             {row.decisive} (
                             {row.total > 0 ? ((row.decisive / row.total) * 100).toFixed(0) : 0}%)
                           </TableCell>
-                          <TableCell numeric>{row.ties}</TableCell>
-                          <TableCell numeric>{row.bothBad}</TableCell>
+                          <TableCell numeric className="whitespace-nowrap">
+                            {row.ties}
+                          </TableCell>
+                          <TableCell numeric className="whitespace-nowrap">
+                            {row.bothBad}
+                          </TableCell>
                         </TableRow>
                       ))}
                     </TableBody>

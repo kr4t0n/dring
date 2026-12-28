@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ChevronRight, RefreshCw } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Alert } from '../../components/nodex/alert/component';
@@ -101,6 +101,7 @@ export function AdminAnalyticsTab() {
       const qs = params.toString();
       return apiRequest<AdminAnalyticsResponse>(`/api/admin/analytics${qs ? `?${qs}` : ''}`);
     },
+    placeholderData: keepPreviousData,
   });
 
   const data = analyticsQuery.data;
@@ -283,7 +284,18 @@ export function AdminAnalyticsTab() {
               </div>
 
               <CardBody className="mt-4 overflow-x-auto">
-                <Table interactive>
+                <Table interactive className="min-w-[960px] table-fixed">
+                  <colgroup>
+                    <col className="w-[24%]" />
+                    <col className="w-[18%]" />
+                    <col className="w-[8%]" />
+                    <col className="w-[8%]" />
+                    <col className="w-[8%]" />
+                    <col className="w-[7%]" />
+                    <col className="w-[8%]" />
+                    <col className="w-[9%]" />
+                    <col className="w-[10%]" />
+                  </colgroup>
                   <TableHeader>
                     <TableRow>
                       <TableHead>{t('adminAnalytics.colMatch')}</TableHead>
@@ -310,9 +322,11 @@ export function AdminAnalyticsTab() {
                             isSelected ? 'cursor-pointer bg-ink/[0.04]' : 'cursor-pointer'
                           }
                         >
-                          <TableCell className="max-w-[300px]">
-                            <p className="truncate font-semibold text-ink">{m.matchName}</p>
-                            <p className="font-mono text-[10px] text-muted">
+                          <TableCell>
+                            <p className="truncate font-semibold text-ink" title={m.matchName}>
+                              {m.matchName}
+                            </p>
+                            <p className="truncate font-mono text-[10px] text-muted">
                               {t('adminAnalytics.matchMeta', {
                                 annotations: m.annotationsCount,
                                 overlap: m.overlappedPairs,
@@ -322,7 +336,7 @@ export function AdminAnalyticsTab() {
                                 : ''}
                             </p>
                           </TableCell>
-                          <TableCell className="min-w-[165px]">
+                          <TableCell>
                             <Progress
                               label={`${m.completedTickets}/${m.activeTickets}`}
                               value={m.completedTickets}
@@ -330,7 +344,7 @@ export function AdminAnalyticsTab() {
                               valueLabel={`${m.completionPct.toFixed(0)}%`}
                             />
                           </TableCell>
-                          <TableCell numeric>
+                          <TableCell numeric className="whitespace-nowrap">
                             <span
                               className={
                                 m.awaitingReview > 0
@@ -341,22 +355,24 @@ export function AdminAnalyticsTab() {
                               {m.awaitingReview}
                             </span>
                           </TableCell>
-                          <TableCell numeric quiet={m.approved === 0}>
+                          <TableCell numeric quiet={m.approved === 0} className="whitespace-nowrap">
                             {m.approved}
                           </TableCell>
-                          <TableCell numeric>{fmtPct(m.rawAgreement)}</TableCell>
-                          <TableCell numeric>
+                          <TableCell numeric className="whitespace-nowrap">
+                            {fmtPct(m.rawAgreement)}
+                          </TableCell>
+                          <TableCell numeric className="whitespace-nowrap">
                             <span className="font-mono font-bold text-ink">
                               {fmtMetric(m.krippendorffAlpha)}
                             </span>
                           </TableCell>
-                          <TableCell numeric>
+                          <TableCell numeric className="whitespace-nowrap">
                             {m.swapChecked > 0 ? fmtPct(m.swapConsistencyRate) : '—'}
                           </TableCell>
-                          <TableCell numeric>
+                          <TableCell numeric className="whitespace-nowrap">
                             {m.annotationsCount > 0 ? fmtPct(m.leftBiasPct, true) : '—'}
                           </TableCell>
-                          <TableCell numeric>
+                          <TableCell numeric className="whitespace-nowrap">
                             {fmtDuration(m.medianDurationSec, locale)}
                           </TableCell>
                         </TableRow>
@@ -400,32 +416,42 @@ export function AdminAnalyticsTab() {
                             count: swapFailures.length,
                           })}
                         </p>
-                        <Table>
-                          <TableHeader>
-                            <TableRow>
-                              <TableHead>{t('adminAnalytics.colAnnotator')}</TableHead>
-                              <TableHead numeric>{t('adminAnalytics.colConsistent')}</TableHead>
-                              <TableHead numeric>{t('adminAnalytics.colRate')}</TableHead>
-                            </TableRow>
-                          </TableHeader>
-                          <TableBody>
-                            {swapFailures.map((r) => (
-                              <TableRow key={r.annotatorId}>
-                                <TableCell className="font-medium text-ink">
-                                  {r.annotatorName}
-                                </TableCell>
-                                <TableCell numeric>
-                                  {r.consistentCount}/{r.checkedCount}
-                                </TableCell>
-                                <TableCell numeric>
-                                  <span className="font-mono font-bold text-ink">
-                                    {fmtPct(r.consistencyRate)}
-                                  </span>
-                                </TableCell>
+                        <div className="overflow-x-auto">
+                          <Table className="min-w-[320px] table-fixed">
+                            <colgroup>
+                              <col className="w-[52%]" />
+                              <col className="w-[24%]" />
+                              <col className="w-[24%]" />
+                            </colgroup>
+                            <TableHeader>
+                              <TableRow>
+                                <TableHead>{t('adminAnalytics.colAnnotator')}</TableHead>
+                                <TableHead numeric>{t('adminAnalytics.colConsistent')}</TableHead>
+                                <TableHead numeric>{t('adminAnalytics.colRate')}</TableHead>
                               </TableRow>
-                            ))}
-                          </TableBody>
-                        </Table>
+                            </TableHeader>
+                            <TableBody>
+                              {swapFailures.map((r) => (
+                                <TableRow key={r.annotatorId}>
+                                  <TableCell
+                                    className="truncate font-medium text-ink"
+                                    title={r.annotatorName}
+                                  >
+                                    {r.annotatorName}
+                                  </TableCell>
+                                  <TableCell numeric className="whitespace-nowrap">
+                                    {r.consistentCount}/{r.checkedCount}
+                                  </TableCell>
+                                  <TableCell numeric className="whitespace-nowrap">
+                                    <span className="font-mono font-bold text-ink">
+                                      {fmtPct(r.consistencyRate)}
+                                    </span>
+                                  </TableCell>
+                                </TableRow>
+                              ))}
+                            </TableBody>
+                          </Table>
+                        </div>
                       </>
                     ) : data.swapConsistency.byAnnotator.length > 0 ? (
                       <p className="text-[11.5px] text-muted">
@@ -441,7 +467,12 @@ export function AdminAnalyticsTab() {
               <Card>
                 <CardTitle>{t('adminAnalytics.perDimAlpha')}</CardTitle>
                 <CardBody className="mt-3 overflow-x-auto">
-                  <Table>
+                  <Table className="min-w-[320px] table-fixed">
+                    <colgroup>
+                      <col className="w-[52%]" />
+                      <col className="w-[24%]" />
+                      <col className="w-[24%]" />
+                    </colgroup>
                     <TableHeader>
                       <TableRow>
                         <TableHead>{t('adminAnalytics.colRubricDimension')}</TableHead>
@@ -450,22 +481,30 @@ export function AdminAnalyticsTab() {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {data.agreement.dimensionAgreement.map((r) => (
-                        <TableRow key={r.dimension}>
-                          <TableCell className="font-medium capitalize text-ink">
-                            {tRubricDimension(
-                              r.dimension,
-                              r.dimension.replaceAll('_', ' '),
-                            ).label}
-                          </TableCell>
-                          <TableCell numeric>{fmtPct(r.rawAgreement)}</TableCell>
-                          <TableCell numeric>
-                            <span className="font-mono font-bold text-ink">
-                              {fmtMetric(r.krippendorffAlphaOrdinal)}
-                            </span>
-                          </TableCell>
-                        </TableRow>
-                      ))}
+                      {data.agreement.dimensionAgreement.map((r) => {
+                        const dimLabel = tRubricDimension(
+                          r.dimension,
+                          r.dimension.replaceAll('_', ' '),
+                        ).label;
+                        return (
+                          <TableRow key={r.dimension}>
+                            <TableCell
+                              className="truncate font-medium capitalize text-ink"
+                              title={dimLabel}
+                            >
+                              {dimLabel}
+                            </TableCell>
+                            <TableCell numeric className="whitespace-nowrap">
+                              {fmtPct(r.rawAgreement)}
+                            </TableCell>
+                            <TableCell numeric className="whitespace-nowrap">
+                              <span className="font-mono font-bold text-ink">
+                                {fmtMetric(r.krippendorffAlphaOrdinal)}
+                              </span>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
                     </TableBody>
                   </Table>
 
@@ -626,14 +665,21 @@ export function AdminAnalyticsTab() {
                   {t('adminAnalytics.contestedEmptyHint')}
                 </EmptyState>
               ) : (
-                <Table interactive>
+                <Table interactive className="min-w-[820px] table-fixed">
+                  <colgroup>
+                    <col className="w-[36%]" />
+                    <col className="w-[32%]" />
+                    <col className="w-[17%]" />
+                    <col className="w-[11%]" />
+                    <col className="w-[4%]" />
+                  </colgroup>
                   <TableHeader>
                     <TableRow>
                       <TableHead>{t('adminAnalytics.colPrompt')}</TableHead>
                       <TableHead>{t('adminAnalytics.colModels')}</TableHead>
                       <TableHead numeric>{t('adminAnalytics.colVoteSplit')}</TableHead>
                       <TableHead numeric>{t('adminAnalytics.colConsensus')}</TableHead>
-                      <TableHead className="w-8" />
+                      <TableHead />
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -652,26 +698,32 @@ export function AdminAnalyticsTab() {
                         }}
                         className="cursor-pointer focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-[-1px] focus-visible:outline-ink"
                       >
-                        <TableCell className="max-w-[360px]">
+                        <TableCell>
                           <p
                             className="truncate font-medium text-ink"
                             title={pair.promptTitle}
                           >
                             {pair.promptTitle}
                           </p>
-                          <p className="text-[10px] text-muted">
+                          <p
+                            className="truncate text-[10px] text-muted"
+                            title={`${pair.domain} · ${pair.matchName}`}
+                          >
                             {pair.domain} · {pair.matchName}
                           </p>
                         </TableCell>
-                        <TableCell className="font-mono text-[11px] text-muted">
+                        <TableCell
+                          className="truncate font-mono text-[11px] text-muted"
+                          title={`${pair.modelAName} vs. ${pair.modelBName}`}
+                        >
                           {pair.modelAName} vs. {pair.modelBName}
                         </TableCell>
-                        <TableCell numeric>
+                        <TableCell numeric className="whitespace-nowrap">
                           <span className="font-mono text-[11.5px] text-ink">
                             {pair.votesA} / {pair.votesB} / {pair.votesTie} / {pair.votesBothBad}
                           </span>
                         </TableCell>
-                        <TableCell numeric>
+                        <TableCell numeric className="whitespace-nowrap">
                           <span className="font-mono font-bold text-ink">
                             {fmtPct(pair.consensusPct)}
                           </span>

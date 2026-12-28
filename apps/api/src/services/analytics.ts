@@ -870,6 +870,22 @@ export interface ContestedPairRow {
   consensusPct: number;
 }
 
+export interface PairAnnotationSummaryInput {
+  annotatorId: string;
+  annotatorName: string;
+  isConsistencyCheck: boolean;
+  canonicalOverallChoice: CanonicalOverallChoice;
+}
+
+export interface PairVoteSummary {
+  raterCount: number;
+  votesA: number;
+  votesB: number;
+  votesTie: number;
+  votesBothBad: number;
+  consensusPct: number | null;
+}
+
 export interface ChoiceBreakdown {
   total: number;
   decisive: number;
@@ -1210,6 +1226,69 @@ export function computeContestedPairs(
     .filter((p) => p.consensusPct < 100)
     .sort((a, b) => a.consensusPct - b.consensusPct || b.raterCount - a.raterCount)
     .slice(0, limit);
+}
+
+const CHOICE_SORT_ORDER: Record<CanonicalOverallChoice, number> = {
+  A: 0,
+  B: 1,
+  tie: 2,
+  both_bad: 3,
+};
+
+/**
+ * Summarizes canonical votes for a single match pair using the exact same
+ * deduplicated non-consistency-check rule as computeContestedPairs().
+ */
+export function summarizePairAnnotations(
+  rows: readonly PairAnnotationSummaryInput[],
+): PairVoteSummary {
+  const baseByAnnotator = new Map<string, PairAnnotationSummaryInput>();
+  for (const r of rows) {
+    if (r.isConsistencyCheck) continue;
+    baseByAnnotator.set(r.annotatorId, r);
+  }
+
+  let votesA = 0;
+  let votesB = 0;
+  let votesTie = 0;
+  let votesBothBad = 0;
+  for (const r of baseByAnnotator.values()) {
+    if (r.canonicalOverallChoice === 'A') votesA += 1;
+    else if (r.canonicalOverallChoice === 'B') votesB += 1;
+    else if (r.canonicalOverallChoice === 'tie') votesTie += 1;
+    else votesBothBad += 1;
+  }
+
+  const raterCount = baseByAnnotator.size;
+  const maxVotes = Math.max(votesA, votesB, votesTie, votesBothBad);
+  const consensusPct = raterCount > 0 ? round((maxVotes / raterCount) * 100, 1) : null;
+
+  return {
+    raterCount,
+    votesA,
+    votesB,
+    votesTie,
+    votesBothBad,
+    consensusPct,
+  };
+}
+
+/**
+ * Sorts pair annotations so rationales group cleanly by canonical vote (A, B, tie, both_bad),
+ * primary votes before hidden swap consistency checks, then alphabetically by annotator name.
+ */
+export function sortPairAnnotations<T extends PairAnnotationSummaryInput>(
+  rows: readonly T[],
+): T[] {
+  return [...rows].sort((a, b) => {
+    const choiceDiff =
+      CHOICE_SORT_ORDER[a.canonicalOverallChoice] - CHOICE_SORT_ORDER[b.canonicalOverallChoice];
+    if (choiceDiff !== 0) return choiceDiff;
+    if (a.isConsistencyCheck !== b.isConsistencyCheck) {
+      return a.isConsistencyCheck ? 1 : -1;
+    }
+    return a.annotatorName.localeCompare(b.annotatorName);
+  });
 }
 
 export function computeMatchHealthSummaries(

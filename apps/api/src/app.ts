@@ -58,7 +58,7 @@ export async function buildApp(options?: {
   registerReviewRoutes(app, dbConn.db, s3);
   registerManagerRoutes(app, dbConn.db);
   registerBenchmarkRoutes(app, dbConn.db);
-  registerAdminAnalyticsRoutes(app, dbConn.db);
+  registerAdminAnalyticsRoutes(app, dbConn.db, s3);
 
   app.addHook('onClose', async () => {
     await dbConn.close();

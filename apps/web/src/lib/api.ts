@@ -1,6 +1,8 @@
 import type {
   ArtifactCategory,
+  CanonicalOverallChoice,
   DimensionScores,
+  DisplayOrder,
   InviteRole,
   MatchStatus,
   MatchType,
@@ -621,6 +623,78 @@ export interface ContestedPairRowDto {
   votesTie: number;
   votesBothBad: number;
   consensusPct: number;
+}
+
+export interface AdminPairArtifactDto {
+  id: string;
+  trial: number;
+  model: {
+    id: string;
+    name: string;
+    alias: string | null;
+    provider: string;
+    version: string;
+  };
+  preview: SignedPreviewManifest;
+}
+
+export interface AdminPairAnnotationDto {
+  id: string;
+  ticketId: string;
+  ticketSequenceNumber: number;
+  ticketStatus: TicketStatus;
+  revision: number;
+  annotator: {
+    id: string;
+    name: string;
+    email: string;
+  };
+  displayOrder: DisplayOrder;
+  isConsistencyCheck: boolean;
+  rawOverallChoice: RawOverallChoice;
+  canonicalOverallChoice: CanonicalOverallChoice;
+  canonicalDimensionScores: DimensionScores;
+  note: string;
+  timeSpentMs: number;
+  submittedAt: string | null;
+}
+
+export interface AdminPairInspectResponse {
+  matchPairId: string;
+  match: {
+    id: string;
+    name: string;
+    status: string;
+  };
+  task: {
+    id: string;
+    externalKey: string;
+    domain: string;
+    title: string;
+    category: ArtifactCategory;
+    dataset: string | null;
+  };
+  prompt: {
+    id: string;
+    version: number;
+    promptText: string;
+  };
+  rubric: {
+    id: string;
+    name: string;
+    dimensions: RubricDimension[];
+  };
+  artifactA: AdminPairArtifactDto;
+  artifactB: AdminPairArtifactDto;
+  voteSummary: {
+    raterCount: number;
+    votesA: number;
+    votesB: number;
+    votesTie: number;
+    votesBothBad: number;
+    consensusPct: number | null;
+  };
+  annotations: AdminPairAnnotationDto[];
 }
 
 export interface MatchHealthRowDto {

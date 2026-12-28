@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp, type AppContext } from './app.js';
 import { loadConfig } from './config.js';
-import { userRoles, users } from './db/schema.js';
+import { matchPairs, userRoles, users } from './db/schema.js';
 import { hashPassword } from './services/password.js';
 import { canonicalizeEmail } from './services/registration.js';
 
@@ -587,6 +588,36 @@ describe.skipIf(!SHOULD_RUN)('dring end-to-end API integration (Postgres + RustF
     expect(analytics.positionBias.overall.total).toBeGreaterThanOrEqual(12);
     expect(analytics.overview.approvedReviews).toBe(2);
     expect(analytics.overview.rejectedReviews).toBe(1);
+
+    // 8b. Admin inspects an individual pair via /api/admin/analytics/pairs/:pairId (non-admin blocked 403)
+    const [samplePair] = await ctx.dbConn.db
+      .select({ id: matchPairs.id })
+      .from(matchPairs)
+      .where(eq(matchPairs.matchId, matchId))
+      .limit(1);
+    expect(samplePair).toBeDefined();
+
+    const pairForbidden = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/admin/analytics/pairs/${samplePair!.id}`,
+      headers: { cookie: viewerCookie },
+    });
+    expect(pairForbidden.statusCode).toBe(403);
+
+    const pairInspectRes = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/admin/analytics/pairs/${samplePair!.id}?includeUnapproved=true`,
+      headers: { cookie: adminCookie },
+    });
+    expect(pairInspectRes.statusCode).toBe(200);
+    const pairDetail = pairInspectRes.json();
+    expect(pairDetail.matchPairId).toBe(samplePair!.id);
+    expect(pairDetail.artifactA.preview.kind).toBe('slides');
+    expect(pairDetail.artifactB.preview.kind).toBe('slides');
+    expect(pairDetail.artifactA.model.name).toBeTruthy();
+    expect(pairDetail.artifactB.model.name).toBeTruthy();
+    expect(pairDetail.voteSummary.raterCount).toBe(2);
+    expect(pairDetail.annotations.length).toBeGreaterThanOrEqual(2);
 
     // 9. Verify CORS preflight permits PUT and PATCH for cross-origin browser SPA requests
     const preflightRes = await ctx.app.inject({

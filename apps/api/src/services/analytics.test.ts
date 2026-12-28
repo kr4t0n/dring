@@ -14,6 +14,8 @@ import {
   computePositionBias,
   computeSwapConsistency,
   computeWinRateMatrix,
+  sortPairAnnotations,
+  summarizePairAnnotations,
   type ComparisonRecord,
 } from './analytics.js';
 
@@ -446,5 +448,60 @@ describe('Inter-annotator agreement metrics', () => {
     expect(matchesSummary[0]!.swapChecked).toBe(2);
     expect(matchesSummary[0]!.swapConsistent).toBe(1);
     expect(matchesSummary[0]!.swapConsistencyRate).toBe(50);
+  });
+
+  it('summarizes and sorts pair inspection annotations matching contested-pair tally rules', () => {
+    const rows = [
+      {
+        id: 'r-tie',
+        annotatorId: 'a3',
+        annotatorName: 'Cara',
+        isConsistencyCheck: false,
+        canonicalOverallChoice: 'tie' as const,
+      },
+      {
+        id: 'r-b-check',
+        annotatorId: 'a2',
+        annotatorName: 'Ben',
+        isConsistencyCheck: true,
+        canonicalOverallChoice: 'A' as const,
+      },
+      {
+        id: 'r-b',
+        annotatorId: 'a2',
+        annotatorName: 'Ben',
+        isConsistencyCheck: false,
+        canonicalOverallChoice: 'B' as const,
+      },
+      {
+        id: 'r-a',
+        annotatorId: 'a1',
+        annotatorName: 'Alice',
+        isConsistencyCheck: false,
+        canonicalOverallChoice: 'A' as const,
+      },
+    ];
+
+    // Base tally excludes Ben's swap consistency check -> 1 A, 1 B, 1 Tie -> 33.3% consensus
+    expect(summarizePairAnnotations(rows)).toEqual({
+      raterCount: 3,
+      votesA: 1,
+      votesB: 1,
+      votesTie: 1,
+      votesBothBad: 0,
+      consensusPct: 33.3,
+    });
+    expect(summarizePairAnnotations([])).toEqual({
+      raterCount: 0,
+      votesA: 0,
+      votesB: 0,
+      votesTie: 0,
+      votesBothBad: 0,
+      consensusPct: null,
+    });
+
+    // Sorted by choice (A -> B -> tie -> both_bad), primary votes before swap checks
+    const sorted = sortPairAnnotations(rows);
+    expect(sorted.map((r) => r.id)).toEqual(['r-a', 'r-b-check', 'r-b', 'r-tie']);
   });
 });

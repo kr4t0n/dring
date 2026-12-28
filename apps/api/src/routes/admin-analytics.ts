@@ -1,8 +1,22 @@
 import { AnalyticsFilterQuerySchema, DEFAULT_SLIDES_RUBRIC_DIMENSIONS } from '@dring/shared';
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
 import type { DbClient } from '../db/index.js';
-import { matches, ticketReviews, tickets, users } from '../db/schema.js';
+import {
+  annotations,
+  artifacts,
+  matches,
+  matchPairs,
+  models,
+  prompts,
+  rubricTemplates,
+  tasks,
+  ticketItems,
+  ticketReviews,
+  tickets,
+  users,
+} from '../db/schema.js';
 import { requireAnyRole } from '../plugins/auth.js';
 import {
   computeAnnotatorQuality,
@@ -13,10 +27,29 @@ import {
   computeMatchHealthSummaries,
   computePositionBias,
   computeSwapConsistency,
+  sortPairAnnotations,
+  summarizePairAnnotations,
 } from '../services/analytics.js';
+import type { S3Service } from '../services/s3.js';
+import { signPreviewManifest } from './artifacts.js';
 import { loadComparisonRecords } from './benchmark.js';
 
-export function registerAdminAnalyticsRoutes(app: FastifyInstance, db: DbClient): void {
+const PairInspectParamsSchema = z.object({
+  pairId: z.string().uuid(),
+});
+
+const PairInspectQuerySchema = z.object({
+  includeUnapproved: z
+    .union([z.boolean(), z.enum(['true', 'false', '1', '0'])])
+    .transform((v) => v === true || v === 'true' || v === '1')
+    .default(false),
+});
+
+export function registerAdminAnalyticsRoutes(
+  app: FastifyInstance,
+  db: DbClient,
+  s3: S3Service,
+): void {
   app.get('/api/admin/analytics', async (request, reply) => {
     const caller = requireAnyRole(request, reply, ['admin']);
     if (!caller) return;
@@ -118,6 +151,187 @@ export function registerAdminAnalyticsRoutes(app: FastifyInstance, db: DbClient)
       matchSummaries,
       annotatorQuality,
       contestedPairs,
+    });
+  });
+
+  /**
+   * Unblinded Admin pair inspector for contested pairs / disagreement hotspots:
+   * returns presigned slide previews for Artifact A and Artifact B, full prompt text,
+   * vote split summary, and every annotator's canonical vote, dimension scores, and rationale.
+   */
+  app.get('/api/admin/analytics/pairs/:pairId', async (request, reply) => {
+    const caller = requireAnyRole(request, reply, ['admin']);
+    if (!caller) return;
+
+    const paramsParsed = PairInspectParamsSchema.safeParse(request.params);
+    if (!paramsParsed.success) {
+      return reply.code(400).send({ error: 'Invalid pairId' });
+    }
+
+    const queryParsed = PairInspectQuerySchema.safeParse(request.query);
+    if (!queryParsed.success) {
+      return reply.code(400).send({ error: 'Invalid pair inspection filters' });
+    }
+
+    const { pairId } = paramsParsed.data;
+    const { includeUnapproved } = queryParsed.data;
+
+    const pairRows = await db
+      .select({
+        pair: matchPairs,
+        match: {
+          id: matches.id,
+          name: matches.name,
+          status: matches.status,
+        },
+        rubric: {
+          id: rubricTemplates.id,
+          name: rubricTemplates.name,
+          dimensions: rubricTemplates.dimensions,
+        },
+        task: {
+          id: tasks.id,
+          externalKey: tasks.externalKey,
+          domain: tasks.domain,
+          title: tasks.title,
+          category: tasks.category,
+          dataset: tasks.dataset,
+        },
+        prompt: {
+          id: prompts.id,
+          version: prompts.version,
+          promptText: prompts.promptText,
+        },
+      })
+      .from(matchPairs)
+      .innerJoin(matches, eq(matchPairs.matchId, matches.id))
+      .innerJoin(rubricTemplates, eq(matches.rubricTemplateId, rubricTemplates.id))
+      .innerJoin(tasks, eq(matchPairs.taskId, tasks.id))
+      .innerJoin(prompts, eq(matchPairs.promptId, prompts.id))
+      .where(eq(matchPairs.id, pairId))
+      .limit(1);
+
+    const pairRow = pairRows[0];
+    if (!pairRow) {
+      return reply.code(404).send({ error: 'Match pair not found' });
+    }
+
+    const allowedTicketStatuses = includeUnapproved
+      ? (['submitted', 'in_review', 'approved', 'rejected'] as const)
+      : (['approved'] as const);
+
+    const [artifactRows, rawAnnotationRows] = await Promise.all([
+      db
+        .select({
+          artifact: artifacts,
+          model: {
+            id: models.id,
+            name: models.name,
+            alias: models.alias,
+            provider: models.provider,
+            version: models.version,
+          },
+        })
+        .from(artifacts)
+        .innerJoin(models, eq(artifacts.modelId, models.id))
+        .where(inArray(artifacts.id, [pairRow.pair.artifactAId, pairRow.pair.artifactBId])),
+      db
+        .select({
+          annotation: annotations,
+          ticket: {
+            id: tickets.id,
+            sequenceNumber: tickets.sequenceNumber,
+            status: tickets.status,
+            revision: tickets.revision,
+          },
+          ticketItem: {
+            displayOrder: ticketItems.displayOrder,
+            isConsistencyCheck: ticketItems.isConsistencyCheck,
+          },
+          annotator: {
+            id: users.id,
+            name: users.name,
+            email: users.email,
+          },
+        })
+        .from(annotations)
+        .innerJoin(tickets, eq(annotations.ticketId, tickets.id))
+        .innerJoin(ticketItems, eq(annotations.ticketItemId, ticketItems.id))
+        .innerJoin(users, eq(annotations.annotatorId, users.id))
+        .where(
+          and(
+            eq(annotations.matchPairId, pairId),
+            eq(annotations.isDraft, false),
+            inArray(tickets.status, [...allowedTicketStatuses]),
+          ),
+        ),
+    ]);
+
+    const artById = new Map(artifactRows.map((r) => [r.artifact.id, r]));
+    const artA = artById.get(pairRow.pair.artifactAId);
+    const artB = artById.get(pairRow.pair.artifactBId);
+    if (!artA || !artB) {
+      return reply.code(404).send({ error: 'Artifacts for match pair not found' });
+    }
+
+    const [previewA, previewB] = await Promise.all([
+      signPreviewManifest(s3, artA.artifact.previewManifest),
+      signPreviewManifest(s3, artB.artifact.previewManifest),
+    ]);
+
+    // Match loadComparisonRecords() revision selection so vote tallies match Contested Pairs 1:1
+    const activeRevisionRows = rawAnnotationRows.filter(({ annotation, ticket }) => {
+      const targetRev =
+        ticket.status === 'rejected' ? Math.max(1, ticket.revision - 1) : ticket.revision;
+      return annotation.revision === targetRev;
+    });
+
+    const summaryInputs = activeRevisionRows.map((r) => ({
+      annotatorId: r.annotator.id,
+      annotatorName: r.annotator.name,
+      isConsistencyCheck: r.ticketItem.isConsistencyCheck,
+      canonicalOverallChoice: r.annotation.canonicalOverallChoice,
+      raw: r,
+    }));
+
+    const voteSummary = summarizePairAnnotations(summaryInputs);
+    const sortedAnnotations = sortPairAnnotations(summaryInputs).map(({ raw: r }) => ({
+      id: r.annotation.id,
+      ticketId: r.ticket.id,
+      ticketSequenceNumber: r.ticket.sequenceNumber,
+      ticketStatus: r.ticket.status,
+      revision: r.annotation.revision,
+      annotator: r.annotator,
+      displayOrder: r.ticketItem.displayOrder,
+      isConsistencyCheck: r.ticketItem.isConsistencyCheck,
+      rawOverallChoice: r.annotation.rawOverallChoice,
+      canonicalOverallChoice: r.annotation.canonicalOverallChoice,
+      canonicalDimensionScores: r.annotation.canonicalDimensionScores,
+      note: r.annotation.note,
+      timeSpentMs: r.annotation.timeSpentMs,
+      submittedAt: r.annotation.submittedAt ? r.annotation.submittedAt.toISOString() : null,
+    }));
+
+    return reply.send({
+      matchPairId: pairRow.pair.id,
+      match: pairRow.match,
+      task: pairRow.task,
+      prompt: pairRow.prompt,
+      rubric: pairRow.rubric,
+      artifactA: {
+        id: artA.artifact.id,
+        trial: artA.artifact.trial,
+        model: artA.model,
+        preview: previewA,
+      },
+      artifactB: {
+        id: artB.artifact.id,
+        trial: artB.artifact.trial,
+        model: artB.model,
+        preview: previewB,
+      },
+      voteSummary,
+      annotations: sortedAnnotations,
     });
   });
 }

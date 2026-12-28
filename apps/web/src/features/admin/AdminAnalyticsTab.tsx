@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { RefreshCw } from 'lucide-react';
+import { ChevronRight, RefreshCw } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Alert } from '../../components/nodex/alert/component';
 import { Button } from '../../components/nodex/button/component';
@@ -26,10 +26,12 @@ import {
   apiRequest,
   type AdminAnalyticsResponse,
   type ArtifactFiltersResponse,
+  type ContestedPairRowDto,
   type MatchListItemDto,
   type PositionBiasRowDto,
 } from '../../lib/api';
 import { useI18n, type TranslationKey } from '../../lib/i18n';
+import { ContestedPairDialog } from './ContestedPairDialog';
 
 const DURATION_BIN_LABEL_KEYS: Record<string, TranslationKey> = {
   '<20s': 'adminAnalytics.durationBinUnder20s',
@@ -76,6 +78,8 @@ export function AdminAnalyticsTab() {
   const [domain, setDomain] = useState('');
   const [matchId, setMatchId] = useState('');
   const [includeUnapproved, setIncludeUnapproved] = useState(true);
+  const [selectedContestedPair, setSelectedContestedPair] =
+    useState<ContestedPairRowDto | null>(null);
 
   const filtersQuery = useQuery({
     queryKey: ['artifact-filters'],
@@ -622,20 +626,39 @@ export function AdminAnalyticsTab() {
                   {t('adminAnalytics.contestedEmptyHint')}
                 </EmptyState>
               ) : (
-                <Table>
+                <Table interactive>
                   <TableHeader>
                     <TableRow>
                       <TableHead>{t('adminAnalytics.colPrompt')}</TableHead>
                       <TableHead>{t('adminAnalytics.colModels')}</TableHead>
                       <TableHead numeric>{t('adminAnalytics.colVoteSplit')}</TableHead>
                       <TableHead numeric>{t('adminAnalytics.colConsensus')}</TableHead>
+                      <TableHead className="w-8" />
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {data.contestedPairs.map((pair) => (
-                      <TableRow key={pair.matchPairId}>
+                      <TableRow
+                        key={pair.matchPairId}
+                        tabIndex={0}
+                        role="button"
+                        aria-label={`${t('adminAnalytics.pairInspectAction')}: ${pair.promptTitle}`}
+                        onClick={() => setSelectedContestedPair(pair)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setSelectedContestedPair(pair);
+                          }
+                        }}
+                        className="cursor-pointer focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-[-1px] focus-visible:outline-ink"
+                      >
                         <TableCell className="max-w-[360px]">
-                          <p className="truncate font-medium text-ink">{pair.promptTitle}</p>
+                          <p
+                            className="truncate font-medium text-ink"
+                            title={pair.promptTitle}
+                          >
+                            {pair.promptTitle}
+                          </p>
                           <p className="text-[10px] text-muted">
                             {pair.domain} · {pair.matchName}
                           </p>
@@ -653,6 +676,12 @@ export function AdminAnalyticsTab() {
                             {fmtPct(pair.consensusPct)}
                           </span>
                         </TableCell>
+                        <TableCell numeric>
+                          <ChevronRight
+                            className="ml-auto h-3.5 w-3.5 text-muted"
+                            aria-hidden="true"
+                          />
+                        </TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -660,6 +689,12 @@ export function AdminAnalyticsTab() {
               )}
             </CardBody>
           </Card>
+
+          <ContestedPairDialog
+            pair={selectedContestedPair}
+            includeUnapproved={includeUnapproved}
+            onClose={() => setSelectedContestedPair(null)}
+          />
 
           {/* Optional Pairwise Matrix for Small Cohorts (collapsed by default so large batches stay clean) */}
           {data.agreement.annotatorMatrix.annotators.length >= 2 &&

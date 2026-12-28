@@ -26,7 +26,9 @@ import {
 } from '../../lib/api';
 import { useAuth } from '../../lib/auth-context';
 import { useI18n } from '../../lib/i18n';
-import { computeParallelDomain } from './benchmark-helpers';
+import { computePairwiseSummaries, computeParallelDomain } from './benchmark-helpers';
+
+const COMPARISON_CHART_HEIGHT = 380;
 
 export function BenchmarkPage() {
   const { hasRole } = useAuth();
@@ -106,6 +108,11 @@ export function BenchmarkPage() {
       values: data.dimensions.map((d) => profile.scores[d.key] ?? null),
     }));
   }, [data]);
+
+  const pairwiseSummaries = useMemo(
+    () => (data ? computePairwiseSummaries(data.winRateMatrix) : []),
+    [data],
+  );
 
   const hasParallelReadings = parallelData.some((row) =>
     row.values.every((v) => typeof v === 'number' && Number.isFinite(v)),
@@ -290,10 +297,13 @@ export function BenchmarkPage() {
           <section className="grid grid-cols-1 gap-grid-gap xl:grid-cols-12">
             <Card className="xl:col-span-6">
               <CardTitle>{t('benchmark.matrixTitle')}</CardTitle>
-              <CardBody className="mt-2">
+              <CardSubtitle>{t('benchmark.matrixSubtitle')}</CardSubtitle>
+              <CardBody className="mt-2 flex flex-1 flex-col">
                 <MatrixHeat
                   features={data.winRateMatrix.models}
                   data={data.winRateMatrix.matrix}
+                  height={COMPARISON_CHART_HEIGHT}
+                  padded={false}
                   bandThresholds={[29, 44, 55, 70]}
                   bandLabels={['1–29%', '30–44%', '45–55%', '56–70%', '71%+']}
                   legendNote={t('benchmark.matrixLegendNote')}
@@ -320,62 +330,102 @@ export function BenchmarkPage() {
                   aria-label={t('benchmark.matrixAria')}
                 />
 
-                {data.winRateMatrix.models.length > 0 && (
-                  <div className="mt-4 overflow-x-auto border-t border-grid pt-4">
-                    <Table
-                      className="table-fixed"
-                      style={{
-                        minWidth: `${176 + data.winRateMatrix.models.length * 116}px`,
-                      }}
-                    >
+                {pairwiseSummaries.length > 0 && (
+                  <div className="mt-4 flex-1 overflow-x-auto border-t border-grid pt-4">
+                    <Table className="min-w-[480px] table-fixed">
                       <colgroup>
-                        <col className="w-[176px]" />
-                        {data.winRateMatrix.models.map((m) => (
-                          <col key={m} />
-                        ))}
+                        <col className="w-[30%]" />
+                        <col className="w-[16%]" />
+                        <col className="w-[27%]" />
+                        <col className="w-[27%]" />
                       </colgroup>
                       <TableHeader>
                         <TableRow>
-                          <TableHead>{t('benchmark.colRowVsCol')}</TableHead>
-                          {data.winRateMatrix.models.map((m) => (
-                            <TableHead
-                              key={m}
-                              numeric
-                              className="truncate pl-3"
-                              title={m}
-                            >
-                              {m}
-                            </TableHead>
-                          ))}
+                          <TableHead>{t('benchmark.colModel')}</TableHead>
+                          <TableHead numeric>{t('benchmark.colH2h')}</TableHead>
+                          <TableHead className="pl-4">{t('benchmark.colBestMatchup')}</TableHead>
+                          <TableHead className="pl-3">{t('benchmark.colToughestMatchup')}</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {data.winRateMatrix.models.map((rowModel, rIdx) => (
-                          <TableRow key={rowModel}>
+                        {pairwiseSummaries.map((row) => (
+                          <TableRow key={row.modelName}>
                             <TableCell
                               className="truncate font-medium text-ink"
-                              title={rowModel}
+                              title={row.modelName}
                             >
-                              {rowModel}
+                              {row.modelName}
                             </TableCell>
-                            {data.winRateMatrix.models.map((colModel, cIdx) => {
-                              const cell = data.winRateMatrix.counts[rIdx]?.[cIdx];
-                              const pct = data.winRateMatrix.matrix[rIdx]?.[cIdx];
-                              return (
-                                <TableCell
-                                  key={colModel}
-                                  numeric
-                                  quiet
-                                  className="whitespace-nowrap pl-3"
-                                >
-                                  {rIdx === cIdx
-                                    ? '—'
-                                    : cell && cell.total > 0
-                                      ? `${pct !== null && pct !== undefined ? pct.toFixed(0) : '0'}% (${cell.wins}-${cell.losses}-${cell.ties})`
-                                      : '·'}
-                                </TableCell>
-                              );
-                            })}
+                            <TableCell
+                              numeric
+                              quiet
+                              className="whitespace-nowrap"
+                              title={
+                                row.faced > 0
+                                  ? t('benchmark.h2hTooltip', {
+                                      leads: row.leads,
+                                      trails: row.trails,
+                                      splits: row.splits,
+                                      faced: row.faced,
+                                      total: row.totalOpponents,
+                                    })
+                                  : undefined
+                              }
+                            >
+                              {row.faced > 0
+                                ? `${row.leads}-${row.trails}-${row.splits}`
+                                : '—'}
+                            </TableCell>
+                            <TableCell
+                              className="truncate pl-4"
+                              title={
+                                row.best
+                                  ? t('benchmark.matchupCellTooltip', {
+                                      winRate: row.best.winRate.toFixed(0),
+                                      opponent: row.best.opponent,
+                                      wins: row.best.wins,
+                                      losses: row.best.losses,
+                                      ties: row.best.ties,
+                                    })
+                                  : undefined
+                              }
+                            >
+                              {row.best ? (
+                                <>
+                                  <span className="font-semibold tabular-nums text-ink">
+                                    {row.best.winRate.toFixed(0)}%
+                                  </span>{' '}
+                                  <span className="text-muted">· {row.best.opponent}</span>
+                                </>
+                              ) : (
+                                <span className="text-muted">—</span>
+                              )}
+                            </TableCell>
+                            <TableCell
+                              className="truncate pl-3"
+                              title={
+                                row.toughest
+                                  ? t('benchmark.matchupCellTooltip', {
+                                      winRate: row.toughest.winRate.toFixed(0),
+                                      opponent: row.toughest.opponent,
+                                      wins: row.toughest.wins,
+                                      losses: row.toughest.losses,
+                                      ties: row.toughest.ties,
+                                    })
+                                  : undefined
+                              }
+                            >
+                              {row.toughest ? (
+                                <>
+                                  <span className="font-semibold tabular-nums text-ink">
+                                    {row.toughest.winRate.toFixed(0)}%
+                                  </span>{' '}
+                                  <span className="text-muted">· {row.toughest.opponent}</span>
+                                </>
+                              ) : (
+                                <span className="text-muted">—</span>
+                              )}
+                            </TableCell>
                           </TableRow>
                         ))}
                       </TableBody>
@@ -388,32 +438,39 @@ export function BenchmarkPage() {
             <Card className="xl:col-span-6">
               <CardTitle>{t('benchmark.profileTitle')}</CardTitle>
               <CardSubtitle>{t('benchmark.profileSubtitle')}</CardSubtitle>
-              <CardBody className="mt-2">
+              <CardBody className="mt-2 flex flex-1 flex-col">
                 {hasParallelReadings ? (
                   <ParallelCoords
                     data={parallelData}
                     dimensions={parallelDimensions}
+                    height={COMPARISON_CHART_HEIGHT}
+                    padded={false}
                     entityLabel={t('benchmark.entityLabel')}
                     heroLabel={t('benchmark.heroLabel')}
                     formatValue={(v) => `${v}%`}
                     aria-label={t('benchmark.profileAria')}
                   />
                 ) : (
-                  <EmptyState
-                    title={t('benchmark.profileEmptyTitle')}
-                    hint={t('benchmark.profileEmptyHint')}
-                  />
+                  <div
+                    className="flex items-center justify-center"
+                    style={{ height: COMPARISON_CHART_HEIGHT }}
+                  >
+                    <EmptyState
+                      title={t('benchmark.profileEmptyTitle')}
+                      hint={t('benchmark.profileEmptyHint')}
+                    />
+                  </div>
                 )}
 
-                <div className="mt-4 overflow-x-auto border-t border-grid pt-4">
+                <div className="mt-4 flex-1 overflow-x-auto border-t border-grid pt-4">
                   <Table
                     className="table-fixed"
                     style={{
-                      minWidth: `${180 + data.dimensions.length * 104}px`,
+                      minWidth: `${Math.max(480, 152 + data.dimensions.length * 82)}px`,
                     }}
                   >
                     <colgroup>
-                      <col className="w-[180px]" />
+                      <col className="w-[30%]" />
                       {data.dimensions.map((d) => (
                         <col key={d.key} />
                       ))}

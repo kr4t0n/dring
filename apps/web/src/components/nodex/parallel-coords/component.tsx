@@ -31,6 +31,8 @@ export interface ParallelCoordsProps {
   height?: number;
   width?: number;
   animate?: boolean;
+  /** Apply card surface padding around the plot (set false when nested inside `<Card>`). */
+  padded?: boolean;
   className?: string;
   'aria-label'?: string;
   entityLabel?: string;
@@ -224,6 +226,7 @@ export function ParallelCoords({
   height,
   width,
   animate = true,
+  padded = true,
   className = '',
   'aria-label': label = 'Products across parallel dimensions',
   entityLabel = 'PRODUCT',
@@ -314,7 +317,7 @@ export function ParallelCoords({
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <div
       ref={ref}
-      className={`nx-parallel-coords flex min-w-0 flex-col rounded-[var(--nx-radius-card)] bg-[var(--nx-bg)] [padding:var(--nx-space-cardPadding)] [font-family:var(--nx-font-sans)] text-[var(--nx-ink)] ${className}`}
+      className={`nx-parallel-coords flex min-w-0 flex-col rounded-[var(--nx-radius-card)] bg-[var(--nx-bg)] ${padded ? '[padding:var(--nx-space-cardPadding)]' : ''} [font-family:var(--nx-font-sans)] text-[var(--nx-ink)] ${className}`.trim()}
       style={{ width: width ?? '100%', height, boxSizing: 'border-box' }}
       data-nx-chart="parallel-coords"
       data-nx-animated={motion.isAnimationActive}
@@ -411,7 +414,7 @@ export function ParallelCoords({
           </ResponsiveContainer>
           <div
             data-nx-highlight
-            className="pointer-events-none absolute inset-x-0 bottom-1.5 text-center text-[length:calc(var(--nx-type-legend-size)*7/9)] leading-none font-[number:var(--nx-type-legend-weight)] text-[var(--nx-markQuiet)]"
+            className="pointer-events-none absolute inset-x-0 bottom-1 text-center text-[length:calc(var(--nx-type-legend-size)*7/9)] leading-none font-[number:var(--nx-type-legend-weight)] text-[var(--nx-markQuiet)]"
           >
             ONE LINE = ONE {entityLabel} · INK = {heroLabel} (
             {layout.hero?.product.toUpperCase()})

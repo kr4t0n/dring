@@ -19,12 +19,18 @@ export interface MatrixHeatProps {
   height?: number;
   width?: number;
   animate?: boolean;
+  /** Apply card surface padding around the plot (set false when nested inside `<Card>`). */
+  padded?: boolean;
   className?: string;
   'aria-label'?: string;
   bandThresholds?: readonly [number, number, number, number];
   bandLabels?: readonly [string, string, string, string, string];
   legendNote?: string;
   formatTooltip?: (rowLabel: string, colLabel: string, value: number) => string;
+}
+
+function truncateAxisLabel(label: string, maxChars: number): string {
+  return label.length <= maxChars ? label : `${label.slice(0, maxChars - 1)}…`;
 }
 interface PairPoint {
   row: number;
@@ -70,6 +76,8 @@ function PairCell(props: unknown) {
   const cellHeight = Math.abs(
     (yScale(payload.row + 0.5) ?? cy) - (yScale(payload.row - 0.5) ?? cy),
   );
+  const peakWidth = Math.max(0, Math.min(30, cellWidth - 2));
+  const peakHeight = Math.max(0, Math.min(30, cellHeight - 2));
   return (
     <g data-nx-observation={payload.index}>
       {payload.value === 0 ? (
@@ -94,30 +102,32 @@ function PairCell(props: unknown) {
           strokeWidth={2}
         />
       )}
-      {payload.peak && (
+      {payload.peak && peakWidth >= 10 && peakHeight >= 10 && (
         <g opacity={0.8}>
           <rect
             data-nx-peak="true"
-            x={cx - 15}
-            y={cy - 15}
-            width={30}
-            height={30}
+            x={cx - peakWidth / 2}
+            y={cy - peakHeight / 2}
+            width={peakWidth}
+            height={peakHeight}
             fill="none"
             stroke="var(--nx-ink)"
             strokeWidth="var(--nx-stroke-mark)"
             strokeDasharray="4 2"
           />
-          <text
-            x={cx}
-            y={cy}
-            textAnchor="middle"
-            dominantBaseline="central"
-            fill={payload.band >= 3 ? 'var(--nx-paper)' : 'var(--nx-ink)'}
-            fontSize="calc(var(--nx-type-plotValue-size) * 9 / 17)"
-            fontWeight="var(--nx-type-pageTitle-weight)"
-          >
-            {payload.value}
-          </text>
+          {peakWidth >= 18 && peakHeight >= 14 && (
+            <text
+              x={cx}
+              y={cy}
+              textAnchor="middle"
+              dominantBaseline="central"
+              fill={payload.band >= 3 ? 'var(--nx-paper)' : 'var(--nx-ink)'}
+              fontSize="calc(var(--nx-type-plotValue-size) * 9 / 17)"
+              fontWeight="var(--nx-type-pageTitle-weight)"
+            >
+              {payload.value}
+            </text>
+          )}
         </g>
       )}
     </g>
@@ -156,6 +166,7 @@ export function MatrixHeat({
   height,
   width,
   animate = true,
+  padded = true,
   className = '',
   'aria-label': label = 'Feature co-usage',
   bandThresholds = defaultBandThresholds,
@@ -201,10 +212,12 @@ export function MatrixHeat({
   const visible = points.filter(
     (point) => point.value === 0 || !hidden.has(point.band),
   );
+  const xMaxChars = features.length > 10 ? 12 : 16;
+  const yMaxChars = 18;
   return (
     <div
       ref={ref}
-      className={`nx-matrix-heat flex min-w-0 flex-col rounded-[var(--nx-radius-card)] bg-[var(--nx-bg)] [padding:var(--nx-space-cardPadding)] [font-family:var(--nx-font-sans)] text-[var(--nx-ink)] ${className}`}
+      className={`nx-matrix-heat flex min-w-0 flex-col rounded-[var(--nx-radius-card)] bg-[var(--nx-bg)] ${padded ? '[padding:var(--nx-space-cardPadding)]' : ''} [font-family:var(--nx-font-sans)] text-[var(--nx-ink)] ${className}`.trim()}
       style={{ width: width ?? '100%', height, boxSizing: 'border-box' }}
       data-nx-chart="matrix-heat"
       data-nx-animated={motion.isAnimationActive}
@@ -234,49 +247,66 @@ export function MatrixHeat({
               title={label}
               desc="Each cell shows the percentage using both features. A dash is an inapplicable self-pair; a tiny dot is a measured zero. The legend toggles the five percentage bands. Use the left and right arrow keys to inspect available pairs."
               className="[&_[tabindex]:focus-visible]:[outline:var(--nx-stroke-mark)_solid_var(--nx-ink)] [&_[tabindex]:focus:not(:focus-visible)]:outline-none"
-              margin={{ top: 0, right: 20, bottom: 56, left: 0 }}
+              margin={{ top: 10, right: 16, bottom: 54, left: 0 }}
             >
               <XAxis
                 dataKey="column"
                 type="number"
                 domain={[-0.5, features.length - 0.5]}
                 orientation="top"
-                height={54}
+                height={74}
                 ticks={features.map((_, index) => index)}
                 interval={0}
                 tickLine={false}
                 axisLine={false}
-                tick={({ x, y, payload }) => (
-                  <text
-                    x={x}
-                    y={y}
-                    transform={`rotate(55 ${x} ${y})`}
-                    textAnchor="end"
-                    fill="var(--nx-muted)"
-                    fontSize="calc(var(--nx-type-axis-size) * 7 / 8)"
-                    fontWeight="var(--nx-type-cardTitle-weight)"
-                  >
-                    {features[payload.value] ?? ''}
-                  </text>
-                )}
+                tickMargin={6}
+                tickSize={0}
+                tick={({ x, y, payload }) => {
+                  const fullLabel = features[payload.value] ?? '';
+                  return (
+                    <text
+                      x={x}
+                      y={y}
+                      transform={`rotate(45 ${x} ${y})`}
+                      textAnchor="end"
+                      fill="var(--nx-muted)"
+                      fontSize="calc(var(--nx-type-axis-size) * 7 / 8)"
+                      fontWeight="var(--nx-type-cardTitle-weight)"
+                    >
+                      <title>{fullLabel}</title>
+                      {truncateAxisLabel(fullLabel, xMaxChars)}
+                    </text>
+                  );
+                }}
               />
               <YAxis
                 dataKey="row"
                 type="number"
                 domain={[-0.5, features.length - 0.5]}
                 reversed
-                width={74}
+                width={108}
                 ticks={features.map((_, index) => index)}
                 interval={0}
-                tickFormatter={(row: number) => features[row] ?? ''}
                 tickLine={false}
                 axisLine={false}
                 tickMargin={8}
                 tickSize={0}
-                tick={{
-                  fill: 'var(--nx-markMuted)',
-                  fontSize: 'calc(var(--nx-type-axis-size) * 7 / 8)',
-                  fontWeight: 'var(--nx-type-cardTitle-weight)',
+                tick={({ x, y, payload }) => {
+                  const fullLabel = features[payload.value] ?? '';
+                  return (
+                    <text
+                      x={x}
+                      y={y}
+                      textAnchor="end"
+                      dominantBaseline="central"
+                      fill="var(--nx-markMuted)"
+                      fontSize="calc(var(--nx-type-axis-size) * 7 / 8)"
+                      fontWeight="var(--nx-type-cardTitle-weight)"
+                    >
+                      <title>{fullLabel}</title>
+                      {truncateAxisLabel(fullLabel, yMaxChars)}
+                    </text>
+                  );
                 }}
               />
               <Diagonal count={features.length} />
@@ -312,7 +342,7 @@ export function MatrixHeat({
           </ResponsiveContainer>
           <div
             aria-label="Percentage bands"
-            className="absolute inset-x-0 bottom-[34px] flex justify-center gap-[10px] text-[length:var(--nx-type-axis-size)] text-[var(--nx-muted)]"
+            className="absolute inset-x-0 bottom-[26px] flex flex-wrap justify-center gap-x-3 gap-y-1 text-[length:var(--nx-type-axis-size)] text-[var(--nx-muted)]"
           >
             {bandLabels.map((band, index) => (
               <button
@@ -327,12 +357,12 @@ export function MatrixHeat({
                     return next;
                   })
                 }
-                className="flex cursor-pointer items-center gap-[10px] border-0 bg-transparent p-0 text-inherit focus-visible:[outline:var(--nx-stroke-mark)_solid_var(--nx-ink)]"
+                className="flex cursor-pointer items-center gap-[5px] border-0 bg-transparent p-0 text-inherit focus-visible:[outline:var(--nx-stroke-mark)_solid_var(--nx-ink)]"
                 style={{ opacity: hidden.has(index) ? 0.35 : 1 }}
               >
                 <span
                   aria-hidden="true"
-                  className="block size-[11px]"
+                  className="block size-[10px]"
                   style={{ background: tones[index] }}
                 />
                 {band}

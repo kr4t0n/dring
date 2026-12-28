@@ -133,10 +133,17 @@ See `.env.example` for the complete list:
 - **Multi-arch container images (`.github/workflows/docker-publish.yml`)**: Builds `deploy/api.Dockerfile` (`<user>/dring-api`) and `deploy/web.Dockerfile` (`<user>/dring-web`) natively on `linux/amd64` + `linux/arm64` runners and merges them into multi-arch Docker Hub manifest lists on pushes to `main`, `v*` tags, or manual `workflow_dispatch`. Requires `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` repository secrets.
 - **Helm chart (`helm/dring/`) & publishing (`.github/workflows/helm-publish.yml`)**: Deploys `dring-api` and `dring-web` onto Kubernetes against external PostgreSQL and S3-compatible storage (with a ready-to-use Tailscale example in `helm/dring/examples/values.tailscale.yaml`). Pushing chart updates with a bumped `version:` in `helm/dring/Chart.yaml` publishes the `.tgz` and updates `index.yaml` on the `gh-pages` branch under `/helm/`. See [`helm/dring/README.md`](helm/dring/README.md) for install and values docs.
 
+## Agent Skills
+
+This repository includes reusable AI agent skills under `.agents/skills/`:
+
+- **[`auto-approve`](.agents/skills/auto-approve/SKILL.md)** (`.agents/skills/auto-approve/`): Two-layer QA triage (deterministic Layer-1 via `scripts/layer1-triage.mjs` + blind semantic Layer-2 audit) and REST-API batch auto-approval (`scripts/execute-approvals.mjs`) using a dedicated least-privilege `Auto Approve` reviewer account (`roles: ['reviewer']`), keeping all flagged tickets and a stratified blind human audit holdout untouched. Works against any `dring` deployment via `DRING_API_URL`, `ADMIN_API_TOKEN`, `AUTO_APPROVE_EMAIL`/`AUTO_APPROVE_PASSWORD`, and `DATABASE_URL` (or offline SQL JSON export via `--print-sql` + `--input`).
+
 ## Project Structure
 
 ```text
 dring/
+├── .agents/skills/          # Repository agent skills (e.g., `auto-approve` two-layer QA triage)
 ├── apps/
 │   ├── api/                 # Fastify TypeScript API, Drizzle ORM, S3 service, analytics, CLI tools
 │   └── web/                 # Vite React SPA, nodex Mono Editorial tokens & components, role workspaces

@@ -274,6 +274,7 @@ export interface ManagerOverviewResponse {
   };
   annotators: ManagerAnnotatorStatsDto[];
   tickets: ManagerTicketDto[];
+  annotatorQuality: AnnotatorQualityRowDto[];
 }
 
 export interface GalleryArtifactDto {

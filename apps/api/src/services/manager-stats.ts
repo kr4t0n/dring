@@ -1,4 +1,9 @@
 import type { RawOverallChoice, TicketStatus } from '@dring/shared';
+import {
+  computeAnnotatorQuality,
+  type AnnotatorQualityRow,
+  type ComparisonRecord,
+} from './analytics.js';
 import type { ManagerRef } from './manager-access.js';
 
 export interface ManagerAnnotatorInput {
@@ -398,4 +403,21 @@ export function buildManagerOverview(params: {
     annotators: annotatorRows,
     tickets: ticketRows,
   };
+}
+
+/**
+ * Computes per-annotator quality scorecard across the full peer comparison pool
+ * (preserving accurate leave-one-out peer consensus against co-raters managed
+ * by other managers), then filters results strictly to the managed annotator set.
+ */
+export function computeScopedAnnotatorQuality(
+  comparisons: readonly ComparisonRecord[],
+  allowedAnnotatorIds: ReadonlySet<string>,
+): AnnotatorQualityRow[] {
+  if (allowedAnnotatorIds.size === 0 || comparisons.length === 0) {
+    return [];
+  }
+  return computeAnnotatorQuality(comparisons).filter((row) =>
+    allowedAnnotatorIds.has(row.annotatorId),
+  );
 }

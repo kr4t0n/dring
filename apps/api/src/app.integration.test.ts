@@ -1547,12 +1547,18 @@ describe.skipIf(!SHOULD_RUN)('dring end-to-end API integration (Postgres + RustF
       summary: { managedAnnotators: number; questionsConsumed: number; questionsAborted: number };
       annotators: Array<{ id: string; questionsConsumed: number; tickets: { approved: number; aborted: number; submitted: number } }>;
       tickets: Array<{ id: string; canSubmitReview: boolean }>;
+      annotatorQuality: Array<{ annotatorId: string; annotationsCount: number }>;
     };
     expect(mgr1Overview.selectedManagerId).toBe(mgr1Id);
     const mgr1AnnIds = mgr1Overview.annotators.map((a) => a.id);
     expect(mgr1AnnIds).toContain(managedAnnId);
     expect(mgr1AnnIds).toContain(ids.annotator1);
     expect(mgr1AnnIds).not.toContain(ids.annotator2);
+    // Quality scorecard is strictly scoped to Manager 1's managed annotators (never leaks annotator2)
+    const mgr1QualityIds = mgr1Overview.annotatorQuality.map((q) => q.annotatorId);
+    expect(mgr1QualityIds).toContain(managedAnnId);
+    expect(mgr1QualityIds).not.toContain(ids.annotator2);
+    expect(mgr1Overview.annotatorQuality.find((q) => q.annotatorId === managedAnnId)?.annotationsCount).toBe(6);
     // annotator1 has 1 approved ticket + 1 aborted ticket from earlier tests, and managedAnn has 6 submitted questions
     const managedAnnRow = mgr1Overview.annotators.find((a) => a.id === managedAnnId)!;
     expect(managedAnnRow.questionsConsumed).toBe(6);

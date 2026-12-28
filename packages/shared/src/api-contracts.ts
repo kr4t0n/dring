@@ -122,9 +122,15 @@ export const BulkAssignManagerRequestSchema = z
   });
 export type BulkAssignManagerRequest = z.infer<typeof BulkAssignManagerRequestSchema>;
 
+const QueryBooleanDefaultTrueSchema = z
+  .union([z.boolean(), z.enum(['true', 'false', '1', '0'])])
+  .transform((v) => v === true || v === 'true' || v === '1')
+  .default(true);
+
 export const ManagerOverviewQuerySchema = z.object({
   matchId: z.string().uuid().optional(),
   managerId: z.string().uuid().optional(),
+  includeUnapproved: QueryBooleanDefaultTrueSchema,
 });
 export type ManagerOverviewQuery = z.infer<typeof ManagerOverviewQuerySchema>;
 

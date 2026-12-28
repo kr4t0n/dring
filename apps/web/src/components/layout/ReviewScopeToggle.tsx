@@ -4,21 +4,25 @@ export interface ReviewScopeToggleProps {
   includeUnapproved: boolean;
   onChange: (includeUnapproved: boolean) => void;
   label?: string;
+  showLabel?: boolean;
 }
 
 export function ReviewScopeToggle({
   includeUnapproved,
   onChange,
   label,
+  showLabel = true,
 }: ReviewScopeToggleProps) {
   const { t } = useI18n();
   const fieldLabel = label ?? t('common.scope');
 
   return (
     <div className="flex flex-col gap-[6px]">
-      <span className="font-ui text-[9px] font-bold uppercase tracking-[0.08em] text-muted">
-        {fieldLabel}
-      </span>
+      {showLabel && (
+        <span className="font-ui text-[9px] font-bold uppercase tracking-[0.08em] text-muted">
+          {fieldLabel}
+        </span>
+      )}
       <div
         role="group"
         aria-label={fieldLabel}

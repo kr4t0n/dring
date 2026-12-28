@@ -1,5 +1,7 @@
+import { ManagerOverviewQuerySchema } from '@dring/shared';
 import { describe, expect, it } from 'vitest';
-import { buildManagerOverview } from './manager-stats.js';
+import type { ComparisonRecord } from './analytics.js';
+import { buildManagerOverview, computeScopedAnnotatorQuality } from './manager-stats.js';
 
 describe('buildManagerOverview', () => {
   const manager = { id: 'mgr-1' };
@@ -207,5 +209,100 @@ describe('buildManagerOverview', () => {
     expect(result.tickets[0]!.id).toBe('tk-5');
     expect(result.tickets[0]!.canSubmitReview).toBe(true);
     expect(result.tickets.find((t) => t.id === 'tk-1')!.canSubmitReview).toBe(false);
+  });
+});
+
+function makeComparison(overrides: Partial<ComparisonRecord>): ComparisonRecord {
+  return {
+    matchId: 'm-1',
+    matchName: 'Wave 1',
+    matchPairId: 'pair-1',
+    ticketId: 'tk-1',
+    ticketItemId: 'item-1',
+    annotatorId: 'ann-1',
+    annotatorName: 'Alice',
+    domain: 'Tech',
+    modelAId: 'model-a',
+    modelAName: 'Model A',
+    trialA: 1,
+    modelBId: 'model-b',
+    modelBName: 'Model B',
+    trialB: 1,
+    displayOrder: 'AB',
+    isConsistencyCheck: false,
+    rawOverallChoice: 'left',
+    canonicalOverallChoice: 'A',
+    canonicalDimensionScores: {},
+    timeSpentMs: 45_000,
+    noteLength: 80,
+    ...overrides,
+  };
+}
+
+describe('computeScopedAnnotatorQuality', () => {
+  it('preserves leave-one-out peer consensus against outside peers without leaking outside annotators', () => {
+    const comparisons: ComparisonRecord[] = [];
+    // 5 overlapped pairs rated by managed annotator (ann-1) + two outside peers (peer-2, peer-3).
+    // Outside peers both vote A on all 5 pairs; ann-1 votes B on 4 and A on 1 => 20% consensus => low_consensus.
+    for (let i = 1; i <= 5; i += 1) {
+      const pairId = `pair-${i}`;
+      comparisons.push(
+        makeComparison({
+          matchPairId: pairId,
+          ticketId: 'tk-ann-1',
+          ticketItemId: `item-ann1-${i}`,
+          annotatorId: 'ann-1',
+          annotatorName: 'Alice (Managed)',
+          rawOverallChoice: i === 1 ? 'left' : 'right',
+          canonicalOverallChoice: i === 1 ? 'A' : 'B',
+        }),
+        makeComparison({
+          matchPairId: pairId,
+          ticketId: 'tk-peer-2',
+          ticketItemId: `item-peer2-${i}`,
+          annotatorId: 'peer-2',
+          annotatorName: 'External Peer 2',
+          rawOverallChoice: 'left',
+          canonicalOverallChoice: 'A',
+        }),
+        makeComparison({
+          matchPairId: pairId,
+          ticketId: 'tk-peer-3',
+          ticketItemId: `item-peer3-${i}`,
+          annotatorId: 'peer-3',
+          annotatorName: 'External Peer 3',
+          rawOverallChoice: 'left',
+          canonicalOverallChoice: 'A',
+        }),
+      );
+    }
+
+    const scoped = computeScopedAnnotatorQuality(comparisons, new Set(['ann-1']));
+    expect(scoped).toHaveLength(1);
+    expect(scoped[0]!.annotatorId).toBe('ann-1');
+    expect(scoped[0]!.consensusAgreed).toBe(1);
+    expect(scoped[0]!.consensusTotal).toBe(5);
+    expect(scoped[0]!.consensusRate).toBe(20);
+    expect(scoped[0]!.flags).toContain('low_consensus');
+  });
+
+  it('returns an empty list when the allowed annotator set or comparisons are empty', () => {
+    expect(computeScopedAnnotatorQuality([], new Set(['ann-1']))).toEqual([]);
+    expect(computeScopedAnnotatorQuality([makeComparison({})], new Set())).toEqual([]);
+  });
+});
+
+describe('ManagerOverviewQuerySchema', () => {
+  it('defaults includeUnapproved to true and parses string boolean query values accurately', () => {
+    expect(ManagerOverviewQuerySchema.parse({}).includeUnapproved).toBe(true);
+    expect(ManagerOverviewQuerySchema.parse({ includeUnapproved: 'true' }).includeUnapproved).toBe(
+      true,
+    );
+    expect(ManagerOverviewQuerySchema.parse({ includeUnapproved: 'false' }).includeUnapproved).toBe(
+      false,
+    );
+    expect(ManagerOverviewQuerySchema.parse({ includeUnapproved: '0' }).includeUnapproved).toBe(
+      false,
+    );
   });
 });

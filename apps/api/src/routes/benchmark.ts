@@ -27,11 +27,16 @@ export async function loadComparisonRecords(
   filters: {
     domain?: string;
     matchId?: string;
+    matchIds?: readonly string[];
     includeUnapproved?: boolean;
     from?: string;
     to?: string;
   },
 ): Promise<ComparisonRecord[]> {
+  if (!filters.matchId && filters.matchIds && filters.matchIds.length === 0) {
+    return [];
+  }
+
   const allowedTicketStatuses = filters.includeUnapproved
     ? (['submitted', 'in_review', 'approved', 'rejected'] as const)
     : (['approved'] as const);
@@ -43,6 +48,8 @@ export async function loadComparisonRecords(
 
   if (filters.matchId) {
     conditions.push(eq(annotations.matchId, filters.matchId));
+  } else if (filters.matchIds && filters.matchIds.length > 0) {
+    conditions.push(inArray(annotations.matchId, [...filters.matchIds]));
   }
   if (filters.domain) {
     conditions.push(eq(tasks.domain, filters.domain));

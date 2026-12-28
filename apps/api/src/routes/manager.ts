@@ -14,7 +14,8 @@ import {
 } from '../db/schema.js';
 import { requireAnyRole } from '../plugins/auth.js';
 import { resolveManagerRefs } from '../services/manager-access.js';
-import { buildManagerOverview } from '../services/manager-stats.js';
+import { buildManagerOverview, computeScopedAnnotatorQuality } from '../services/manager-stats.js';
+import { loadComparisonRecords } from './benchmark.js';
 
 export function registerManagerRoutes(app: FastifyInstance, db: DbClient): void {
   app.get('/api/manager/overview', async (request, reply) => {
@@ -214,11 +215,30 @@ export function registerManagerRoutes(app: FastifyInstance, db: DbClient): void 
       caller: { id: caller.id, isServiceToken: caller.isServiceToken },
     });
 
+    const annotatorIdSet = new Set(annotatorIds);
+    const qualityMatchIds = parsed.data.matchId
+      ? matchOptionsMap.has(parsed.data.matchId)
+        ? [parsed.data.matchId]
+        : []
+      : availableMatches.map((m) => m.id);
+
+    const qualityComparisons =
+      annotatorIdSet.size > 0 && qualityMatchIds.length > 0
+        ? await loadComparisonRecords(db, {
+            matchId: parsed.data.matchId,
+            matchIds: parsed.data.matchId ? undefined : qualityMatchIds,
+            includeUnapproved: parsed.data.includeUnapproved,
+          })
+        : [];
+
+    const annotatorQuality = computeScopedAnnotatorQuality(qualityComparisons, annotatorIdSet);
+
     return reply.send({
       selectedManagerId,
       managers: managersList,
       matches: availableMatches,
       ...overview,
+      annotatorQuality,
     });
   });
 }

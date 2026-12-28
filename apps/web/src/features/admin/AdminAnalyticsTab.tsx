@@ -2,13 +2,11 @@ import { useQuery } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Alert } from '../../components/nodex/alert/component';
-import { Badge } from '../../components/nodex/badge/component';
 import { Button } from '../../components/nodex/button/component';
 import { Card, CardBody, CardSubtitle, CardTitle } from '../../components/nodex/card/component';
 import { Details } from '../../components/nodex/details/component';
 import { DivergingBar } from '../../components/nodex/diverging-bar/component';
 import { EmptyState } from '../../components/nodex/empty-state/component';
-import { Input } from '../../components/nodex/input/component';
 import { MatrixHeat } from '../../components/nodex/matrix-heat/component';
 import { Progress } from '../../components/nodex/progress/component';
 import { Rule } from '../../components/nodex/rule/component';
@@ -27,24 +25,11 @@ import { TickGauge } from '../../components/nodex/tick-gauge/component';
 import {
   apiRequest,
   type AdminAnalyticsResponse,
-  type AnnotatorQualityFlagDto,
   type ArtifactFiltersResponse,
   type MatchListItemDto,
   type PositionBiasRowDto,
 } from '../../lib/api';
 import { useI18n, type TranslationKey } from '../../lib/i18n';
-
-type ScorecardFilter = 'all' | 'flagged' | 'swap_fail' | 'low_consensus';
-
-const SCORECARD_PAGE_SIZE = 15;
-
-const FLAG_LABEL_KEYS: Record<AnnotatorQualityFlagDto, TranslationKey> = {
-  swap_fail: 'adminAnalytics.flagSwapFail',
-  low_consensus: 'adminAnalytics.flagLowConsensus',
-  fast_clicker: 'adminAnalytics.flagFastClicker',
-  position_bias: 'adminAnalytics.flagPositionBias',
-  high_tie: 'adminAnalytics.flagHighTie',
-};
 
 const DURATION_BIN_LABEL_KEYS: Record<string, TranslationKey> = {
   '<20s': 'adminAnalytics.durationBinUnder20s',
@@ -91,9 +76,6 @@ export function AdminAnalyticsTab() {
   const [domain, setDomain] = useState('');
   const [matchId, setMatchId] = useState('');
   const [includeUnapproved, setIncludeUnapproved] = useState(true);
-  const [scorecardFilter, setScorecardFilter] = useState<ScorecardFilter>('all');
-  const [scorecardSearch, setScorecardSearch] = useState('');
-  const [scorecardPage, setScorecardPage] = useState(1);
 
   const filtersQuery = useQuery({
     queryKey: ['artifact-filters'],
@@ -152,34 +134,10 @@ export function AdminAnalyticsTab() {
       );
   }, [data]);
 
-  const scorecardCounts = useMemo(() => {
-    const list = data?.annotatorQuality ?? [];
-    return {
-      all: list.length,
-      flagged: list.filter((a) => a.flags.length > 0).length,
-      swap_fail: list.filter((a) => a.flags.includes('swap_fail')).length,
-      low_consensus: list.filter((a) => a.flags.includes('low_consensus')).length,
-    };
-  }, [data?.annotatorQuality]);
-
-  const filteredScorecard = useMemo(() => {
-    const list = data?.annotatorQuality ?? [];
-    const q = scorecardSearch.trim().toLowerCase();
-    return list.filter((a) => {
-      if (scorecardFilter === 'flagged' && a.flags.length === 0) return false;
-      if (scorecardFilter === 'swap_fail' && !a.flags.includes('swap_fail')) return false;
-      if (scorecardFilter === 'low_consensus' && !a.flags.includes('low_consensus')) return false;
-      if (!q) return true;
-      return a.annotatorName.toLowerCase().includes(q);
-    });
-  }, [data?.annotatorQuality, scorecardFilter, scorecardSearch]);
-
-  const scorecardTotalPages = Math.max(1, Math.ceil(filteredScorecard.length / SCORECARD_PAGE_SIZE));
-  const safeScorecardPage = Math.min(scorecardPage, scorecardTotalPages);
-  const pagedScorecard = useMemo(() => {
-    const start = (safeScorecardPage - 1) * SCORECARD_PAGE_SIZE;
-    return filteredScorecard.slice(start, start + SCORECARD_PAGE_SIZE);
-  }, [filteredScorecard, safeScorecardPage]);
+  const swapFailAnnotatorsCount = useMemo(
+    () => (data?.annotatorQuality ?? []).filter((a) => a.flags.includes('swap_fail')).length,
+    [data?.annotatorQuality],
+  );
 
   const maxDurationBin = useMemo(() => {
     const bins = data?.durationStats.bins ?? [];
@@ -194,10 +152,7 @@ export function AdminAnalyticsTab() {
           <Select
             label={t('common.domain')}
             value={domain}
-            onChange={(e) => {
-              setDomain(e.target.value);
-              setScorecardPage(1);
-            }}
+            onChange={(e) => setDomain(e.target.value)}
             autoWidth
           >
             <option value="">{t('common.allDomains')}</option>
@@ -211,10 +166,7 @@ export function AdminAnalyticsTab() {
           <Select
             label={t('common.match')}
             value={matchId}
-            onChange={(e) => {
-              setMatchId(e.target.value);
-              setScorecardPage(1);
-            }}
+            onChange={(e) => setMatchId(e.target.value)}
             autoWidth
           >
             <option value="">{t('common.allMatches')}</option>
@@ -290,7 +242,7 @@ export function AdminAnalyticsTab() {
               value={data.overview.flaggedAnnotatorsCount}
               note={t('adminAnalytics.statFlaggedNote', {
                 total: data.overview.activeAnnotatorsCount,
-                swapFails: scorecardCounts.swap_fail,
+                swapFails: swapFailAnnotatorsCount,
               })}
             />
             <Stat
@@ -347,10 +299,9 @@ export function AdminAnalyticsTab() {
                       return (
                         <TableRow
                           key={m.matchId}
-                          onClick={() => {
-                            setMatchId((curr) => (curr === m.matchId ? '' : m.matchId));
-                            setScorecardPage(1);
-                          }}
+                          onClick={() =>
+                            setMatchId((curr) => (curr === m.matchId ? '' : m.matchId))
+                          }
                           className={
                             isSelected ? 'cursor-pointer bg-ink/[0.04]' : 'cursor-pointer'
                           }
@@ -413,231 +364,9 @@ export function AdminAnalyticsTab() {
             </Card>
           )}
 
-          {/* 2. Annotator Quality & Risk Scorecard */}
-          <Card>
-            <div className="flex flex-wrap items-end justify-between gap-4">
-              <div>
-                <CardTitle>{t('adminAnalytics.scorecardTitle')}</CardTitle>
-                <CardSubtitle>{t('adminAnalytics.scorecardSubtitle')}</CardSubtitle>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3">
-                <div
-                  role="group"
-                  aria-label={t('adminAnalytics.scorecardTitle')}
-                  className="inline-flex flex-wrap items-center rounded-pill border border-grid p-0.5"
-                >
-                  {(
-                    [
-                      ['all', t('adminAnalytics.filterAllAnnotators', { count: scorecardCounts.all })],
-                      ['flagged', t('adminAnalytics.filterFlagged', { count: scorecardCounts.flagged })],
-                      [
-                        'swap_fail',
-                        t('adminAnalytics.filterSwapFails', { count: scorecardCounts.swap_fail }),
-                      ],
-                      [
-                        'low_consensus',
-                        t('adminAnalytics.filterLowConsensus', {
-                          count: scorecardCounts.low_consensus,
-                        }),
-                      ],
-                    ] as const
-                  ).map(([mode, label]) => (
-                    <button
-                      key={mode}
-                      type="button"
-                      onClick={() => {
-                        setScorecardFilter(mode);
-                        setScorecardPage(1);
-                      }}
-                      className={[
-                        'rounded-pill px-3 py-1 text-[11px] font-semibold transition-colors duration-control',
-                        scorecardFilter === mode
-                          ? 'bg-ink text-paper'
-                          : 'text-muted hover:text-ink',
-                      ].join(' ')}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="w-56">
-                  <Input
-                    aria-label={t('adminAnalytics.searchAnnotatorPlaceholder')}
-                    placeholder={t('adminAnalytics.searchAnnotatorPlaceholder')}
-                    value={scorecardSearch}
-                    onChange={(e) => {
-                      setScorecardSearch(e.target.value);
-                      setScorecardPage(1);
-                    }}
-                  />
-                </div>
-              </div>
-            </div>
-
-            <CardBody className="mt-4">
-              {filteredScorecard.length === 0 ? (
-                <p className="py-4 text-[12px] text-muted">
-                  {t('adminAnalytics.noScorecardMatch')}
-                </p>
-              ) : (
-                <>
-                  <div className="overflow-x-auto">
-                    <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>{t('adminAnalytics.colAnnotator')}</TableHead>
-                        <TableHead numeric>{t('benchmark.colN')}</TableHead>
-                        <TableHead numeric>{t('adminAnalytics.colPeerConsensus')}</TableHead>
-                        <TableHead numeric>{t('adminAnalytics.colSwap')}</TableHead>
-                        <TableHead numeric>{t('adminAnalytics.colNetLr')}</TableHead>
-                        <TableHead numeric>{t('adminAnalytics.colTieBothBad')}</TableHead>
-                        <TableHead numeric>{t('adminAnalytics.colMedianPace')}</TableHead>
-                        <TableHead numeric>{t('adminAnalytics.colNoteLen')}</TableHead>
-                        <TableHead className="pl-8">{t('adminAnalytics.colFlags')}</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {pagedScorecard.map((row) => (
-                        <TableRow key={row.annotatorId}>
-                          <TableCell className="font-semibold text-ink">
-                            {row.annotatorName}
-                          </TableCell>
-                          <TableCell numeric>{row.annotationsCount}</TableCell>
-                          <TableCell numeric>
-                            {row.consensusRate !== null ? (
-                              <span
-                                className={
-                                  row.flags.includes('low_consensus')
-                                    ? 'font-mono font-bold text-ink underline decoration-ink underline-offset-2'
-                                    : 'font-mono text-ink'
-                                }
-                              >
-                                {fmtPct(row.consensusRate)}{' '}
-                                <span className="text-[10px] text-muted">
-                                  ({row.consensusAgreed}/{row.consensusTotal})
-                                </span>
-                              </span>
-                            ) : (
-                              <span className="text-muted">—</span>
-                            )}
-                          </TableCell>
-                          <TableCell numeric>
-                            {row.swapChecked > 0 ? (
-                              <span
-                                className={
-                                  row.flags.includes('swap_fail')
-                                    ? 'font-mono font-bold text-ink underline decoration-ink underline-offset-2'
-                                    : 'font-mono text-ink'
-                                }
-                              >
-                                {row.swapConsistent}/{row.swapChecked}
-                              </span>
-                            ) : (
-                              <span className="text-muted">—</span>
-                            )}
-                          </TableCell>
-                          <TableCell numeric>
-                            <span
-                              className={
-                                row.flags.includes('position_bias')
-                                  ? 'font-mono font-bold text-ink'
-                                  : 'font-mono text-muted'
-                              }
-                            >
-                              {row.decisiveCount > 0 ? fmtPct(row.leftBiasPct, true) : '—'}
-                            </span>
-                          </TableCell>
-                          <TableCell numeric quiet={!row.flags.includes('high_tie')}>
-                            {fmtPct(row.tieBothBadPct)}
-                          </TableCell>
-                          <TableCell numeric>
-                            <span
-                              className={
-                                row.flags.includes('fast_clicker')
-                                  ? 'font-mono font-bold text-ink'
-                                  : 'font-mono text-ink'
-                              }
-                            >
-                              {fmtDuration(row.medianDurationSec, locale)}
-                            </span>
-                          </TableCell>
-                          <TableCell numeric quiet>
-                            {row.medianNoteChars > 0
-                              ? t('adminAnalytics.noteCharsShort', { n: row.medianNoteChars })
-                              : '—'}
-                          </TableCell>
-                          <TableCell className="pl-8">
-                            {row.flags.length === 0 ? (
-                              <span className="text-[11px] text-muted">
-                                {t('adminAnalytics.flagClear')}
-                              </span>
-                            ) : (
-                              <div className="flex flex-wrap items-center gap-1">
-                                {row.flags.map((flag) => (
-                                  <Badge
-                                    key={flag}
-                                    variant={flag === 'swap_fail' ? 'solid' : 'outline'}
-                                  >
-                                    {t(FLAG_LABEL_KEYS[flag])}
-                                  </Badge>
-                                ))}
-                              </div>
-                            )}
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                    </Table>
-                  </div>
-
-                  {scorecardTotalPages > 1 && (
-                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-grid pt-4">
-                      <p className="font-mono text-[11px] text-muted">
-                        {t('manager.paginationRange', {
-                          start: (safeScorecardPage - 1) * SCORECARD_PAGE_SIZE + 1,
-                          end: Math.min(
-                            safeScorecardPage * SCORECARD_PAGE_SIZE,
-                            filteredScorecard.length,
-                          ),
-                          total: filteredScorecard.length,
-                        })}
-                      </p>
-                      <div className="flex items-center gap-2">
-                        <Button
-                          variant="outline"
-                          disabled={safeScorecardPage <= 1}
-                          onClick={() => setScorecardPage((p) => Math.max(1, p - 1))}
-                        >
-                          {t('manager.prevPage')}
-                        </Button>
-                        <span className="px-2 font-mono text-[11px] text-muted">
-                          {t('manager.paginationPage', {
-                            page: safeScorecardPage,
-                            totalPages: scorecardTotalPages,
-                          })}
-                        </span>
-                        <Button
-                          variant="outline"
-                          disabled={safeScorecardPage >= scorecardTotalPages}
-                          onClick={() =>
-                            setScorecardPage((p) => Math.min(scorecardTotalPages, p + 1))
-                          }
-                        >
-                          {t('manager.nextPage')}
-                        </Button>
-                      </div>
-                    </div>
-                  )}
-                </>
-              )}
-            </CardBody>
-          </Card>
-
           <Rule />
 
-          {/* 3. Diagnostics Grid: Swap + Rubric Dimensions (Left) | Position Bias + Duration & Pipeline (Right) */}
+          {/* 2. Diagnostics Grid: Swap + Rubric Dimensions (Left) | Position Bias + Duration & Pipeline (Right) */}
           <section className="grid grid-cols-1 gap-grid-gap xl:grid-cols-12">
             {/* Left Column: Swap Consistency + Rubric Dimension Agreement */}
             <div className="space-y-grid-gap xl:col-span-5">
@@ -883,7 +612,7 @@ export function AdminAnalyticsTab() {
             </div>
           </section>
 
-          {/* 4. Most Contested Pairs (Disagreement Hotspots) */}
+          {/* 3. Most Contested Pairs (Disagreement Hotspots) */}
           <Card>
             <CardTitle>{t('adminAnalytics.contestedTitle')}</CardTitle>
             <CardSubtitle>{t('adminAnalytics.contestedSubtitle')}</CardSubtitle>

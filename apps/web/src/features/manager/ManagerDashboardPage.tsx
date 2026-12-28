@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight, RefreshCw } from 'lucide-react';
 import { Fragment, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -26,6 +26,7 @@ import {
 } from '../../lib/api';
 import { useAuth } from '../../lib/auth-context';
 import { useI18n } from '../../lib/i18n';
+import { AnnotatorScorecardCard } from './AnnotatorScorecardCard';
 
 type AnnotatorFilterMode = 'all' | 'active' | 'pending';
 type TicketStatusFilter = 'all' | 'awaiting' | 'approved' | 'rejected' | 'aborted' | 'working';
@@ -52,6 +53,8 @@ export function ManagerDashboardPage() {
 
   const [selectedManagerId, setSelectedManagerId] = useState('');
   const [selectedMatchId, setSelectedMatchId] = useState('');
+  const [scorecardIncludeUnapproved, setScorecardIncludeUnapproved] = useState(true);
+  const [scorecardPage, setScorecardPage] = useState(1);
   const [annotatorSearch, setAnnotatorSearch] = useState('');
   const [annotatorFilter, setAnnotatorFilter] = useState<AnnotatorFilterMode>('all');
   const [annotatorPage, setAnnotatorPage] = useState(1);
@@ -61,14 +64,22 @@ export function ManagerDashboardPage() {
   const [ticketPage, setTicketPage] = useState(1);
 
   const overviewQuery = useQuery({
-    queryKey: ['manager', 'overview', selectedManagerId, selectedMatchId],
+    queryKey: [
+      'manager',
+      'overview',
+      selectedManagerId,
+      selectedMatchId,
+      scorecardIncludeUnapproved,
+    ],
     queryFn: () => {
       const params = new URLSearchParams();
       if (isAdmin && selectedManagerId) params.set('managerId', selectedManagerId);
       if (selectedMatchId) params.set('matchId', selectedMatchId);
+      params.set('includeUnapproved', String(scorecardIncludeUnapproved));
       const qs = params.toString();
       return apiRequest<ManagerOverviewResponse>(`/api/manager/overview${qs ? `?${qs}` : ''}`);
     },
+    placeholderData: keepPreviousData,
   });
 
   const data = overviewQuery.data;
@@ -191,6 +202,7 @@ export function ManagerDashboardPage() {
                 setSelectedMatchId('');
                 setExpandedAnnotatorId(null);
                 setAnnotatorPage(1);
+                setScorecardPage(1);
                 setTicketPage(1);
               }}
             >
@@ -210,6 +222,7 @@ export function ManagerDashboardPage() {
             onChange={(e) => {
               setSelectedMatchId(e.target.value);
               setAnnotatorPage(1);
+              setScorecardPage(1);
               setTicketPage(1);
             }}
           >
@@ -368,7 +381,18 @@ export function ManagerDashboardPage() {
               ) : (
                 <>
                   <div className="overflow-x-auto">
-                    <Table interactive>
+                    <Table interactive className="min-w-[960px] table-fixed">
+                      <colgroup>
+                        <col className="w-[25%]" />
+                        <col className="w-[16%]" />
+                        <col className="w-[7%]" />
+                        <col className="w-[9%]" />
+                        <col className="w-[9%]" />
+                        <col className="w-[8%]" />
+                        <col className="w-[8%]" />
+                        <col className="w-[10%]" />
+                        <col className="w-[8%]" />
+                      </colgroup>
                     <TableHeader>
                       <TableRow>
                         <TableHead>{t('manager.colAnnotator')}</TableHead>
@@ -413,11 +437,24 @@ export function ManagerDashboardPage() {
                                       <ChevronRight className="h-3.5 w-3.5" />
                                     )}
                                   </span>
-                                  <div className="space-y-0.5">
-                                    <span className="font-semibold text-ink">{ann.name}</span>
-                                    <p className="font-mono text-[10px] text-muted">{ann.email}</p>
+                                  <div className="min-w-0 space-y-0.5">
+                                    <p
+                                      className="truncate font-semibold text-ink"
+                                      title={ann.name}
+                                    >
+                                      {ann.name}
+                                    </p>
+                                    <p
+                                      className="truncate font-mono text-[10px] text-muted"
+                                      title={ann.email}
+                                    >
+                                      {ann.email}
+                                    </p>
                                     {ann.background && (
-                                      <p className="max-w-[240px] truncate text-[10.5px] text-muted">
+                                      <p
+                                        className="truncate text-[10.5px] text-muted"
+                                        title={ann.background}
+                                      >
                                         {ann.background}
                                       </p>
                                     )}
@@ -610,6 +647,17 @@ export function ManagerDashboardPage() {
 
           <Rule />
 
+          {/* Annotator Quality & Risk Scorecard */}
+          <AnnotatorScorecardCard
+            rows={data.annotatorQuality}
+            includeUnapproved={scorecardIncludeUnapproved}
+            onIncludeUnapprovedChange={setScorecardIncludeUnapproved}
+            page={scorecardPage}
+            onPageChange={setScorecardPage}
+          />
+
+          <Rule />
+
           {/* Annotator Tickets List for Quick Review */}
           <Card>
             <div className="flex flex-wrap items-end justify-between gap-4">
@@ -679,7 +727,18 @@ export function ManagerDashboardPage() {
               ) : (
                 <>
                   <div className="overflow-x-auto">
-                    <Table interactive>
+                    <Table interactive className="min-w-[1020px] table-fixed">
+                      <colgroup>
+                        <col className="w-[8%]" />
+                        <col className="w-[17%]" />
+                        <col className="w-[18%]" />
+                        <col className="w-[8%]" />
+                        <col className="w-[9%]" />
+                        <col className="w-[10%]" />
+                        <col className="w-[9%]" />
+                        <col className="w-[10%]" />
+                        <col className="w-[11%]" />
+                      </colgroup>
                     <TableHeader>
                       <TableRow>
                         <TableHead>{t('manager.colTicket')}</TableHead>
@@ -696,33 +755,47 @@ export function ManagerDashboardPage() {
                     <TableBody>
                       {pagedTickets.map((tk) => (
                         <TableRow key={tk.id}>
-                          <TableCell>
+                          <TableCell className="whitespace-nowrap">
                             <span className="font-mono font-bold text-ink">
                               #{tk.sequenceNumber} (r{tk.revision})
                             </span>
                           </TableCell>
-                          <TableCell>{tk.matchName}</TableCell>
+                          <TableCell className="truncate" title={tk.matchName}>
+                            {tk.matchName}
+                          </TableCell>
                           <TableCell>
-                            <div className="space-y-0.5">
-                              <p className="font-medium text-ink">{tk.annotator.name}</p>
-                              <p className="font-mono text-[10px] text-muted">
+                            <div className="min-w-0 space-y-0.5">
+                              <p
+                                className="truncate font-medium text-ink"
+                                title={tk.annotator.name}
+                              >
+                                {tk.annotator.name}
+                              </p>
+                              <p
+                                className="truncate font-mono text-[10px] text-muted"
+                                title={tk.annotator.email}
+                              >
                                 {tk.annotator.email}
                               </p>
                             </div>
                           </TableCell>
-                          <TableCell numeric>
+                          <TableCell numeric className="whitespace-nowrap">
                             <span className="font-mono">
                               {tk.answeredItems} / {tk.totalItems}
                             </span>
                           </TableCell>
-                          <TableCell numeric>{formatSeconds(tk.medianTimeMs)}</TableCell>
-                          <TableCell className="pl-5">
+                          <TableCell numeric className="whitespace-nowrap">
+                            {formatSeconds(tk.medianTimeMs)}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap pl-5">
                             <span className="font-mono text-[11px] text-muted">
                               {tk.leftRightRatio.left} / {tk.leftRightRatio.right} /{' '}
                               {tk.leftRightRatio.other}
                             </span>
                           </TableCell>
-                          <TableCell quiet>{tk.reviewer?.name ?? '—'}</TableCell>
+                          <TableCell quiet className="truncate" title={tk.reviewer?.name ?? undefined}>
+                            {tk.reviewer?.name ?? '—'}
+                          </TableCell>
                           <TableCell>
                             <Status state={ticketStatusState(tk.status)}>
                               {tTicketStatus(tk.status)}

@@ -208,25 +208,23 @@ export function BenchmarkPage() {
 
           {/* Leaderboard Table + Elo 95% CI Range Capsules */}
           <section className="grid grid-cols-1 gap-grid-gap xl:grid-cols-12">
-            <Card className="xl:col-span-7">
+            <Card className="xl:col-span-6">
               <CardTitle>{t('benchmark.standingsTitle')}</CardTitle>
               <CardBody className="mt-4 overflow-x-auto">
-                <Table className="min-w-[660px] table-fixed">
+                <Table className="min-w-[520px] table-fixed">
                   <colgroup>
-                    <col className="w-[5%]" />
-                    <col className="w-[31%]" />
-                    <col className="w-[9%]" />
-                    <col className="w-[14%]" />
+                    <col className="w-[6%]" />
+                    <col className="w-[35%]" />
+                    <col className="w-[11%]" />
+                    <col className="w-[12%]" />
+                    <col className="w-[26%]" />
                     <col className="w-[10%]" />
-                    <col className="w-[22%]" />
-                    <col className="w-[9%]" />
                   </colgroup>
                   <TableHeader>
                     <TableRow>
                       <TableHead>#</TableHead>
                       <TableHead>{t('benchmark.colModel')}</TableHead>
                       <TableHead numeric>{t('benchmark.colElo')}</TableHead>
-                      <TableHead numeric>{t('benchmark.colCi')}</TableHead>
                       <TableHead numeric>{t('benchmark.colWinPct')}</TableHead>
                       <TableHead numeric>{t('benchmark.colWltbb')}</TableHead>
                       <TableHead numeric>{t('benchmark.colN')}</TableHead>
@@ -247,9 +245,6 @@ export function BenchmarkPage() {
                             {Math.round(row.elo)}
                           </span>
                         </TableCell>
-                        <TableCell numeric quiet className="whitespace-nowrap">
-                          {Math.round(row.ciLow)}–{Math.round(row.ciHigh)}
-                        </TableCell>
                         <TableCell numeric className="whitespace-nowrap">
                           {row.winRate.toFixed(1)}%
                         </TableCell>
@@ -266,7 +261,7 @@ export function BenchmarkPage() {
               </CardBody>
             </Card>
 
-            <Card className="xl:col-span-5">
+            <Card className="xl:col-span-6">
               <CardTitle>{t('benchmark.ciTitle')}</CardTitle>
               <CardBody className="mt-2">
                 <RangeCapsules

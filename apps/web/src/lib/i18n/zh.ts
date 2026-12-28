@@ -422,7 +422,6 @@ export const zh: Record<TranslationKey, string> = {
   'benchmark.standingsTitle': 'Bradley-Terry / Elo 排名',
   'benchmark.colModel': '模型',
   'benchmark.colElo': 'Elo',
-  'benchmark.colCi': '95% 置信区间',
   'benchmark.colWinPct': '胜率',
   'benchmark.colWltbb': '胜 / 负 / 平 / 均差',
   'benchmark.colN': '样本数',

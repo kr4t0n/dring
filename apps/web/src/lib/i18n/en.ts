@@ -436,7 +436,6 @@ export const en = {
   'benchmark.standingsTitle': 'Bradley-Terry / Elo Standings',
   'benchmark.colModel': 'Model',
   'benchmark.colElo': 'Elo',
-  'benchmark.colCi': '95% CI',
   'benchmark.colWinPct': 'Win %',
   'benchmark.colWltbb': 'W / L / T / BB',
   'benchmark.colN': 'N',

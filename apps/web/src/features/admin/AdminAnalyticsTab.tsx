@@ -476,14 +476,15 @@ export function AdminAnalyticsTab() {
               </div>
             </div>
 
-            <CardBody className="mt-4 overflow-x-auto">
+            <CardBody className="mt-4">
               {filteredScorecard.length === 0 ? (
                 <p className="py-4 text-[12px] text-muted">
                   {t('adminAnalytics.noScorecardMatch')}
                 </p>
               ) : (
                 <>
-                  <Table>
+                  <div className="overflow-x-auto">
+                    <Table>
                     <TableHeader>
                       <TableRow>
                         <TableHead>{t('adminAnalytics.colAnnotator')}</TableHead>
@@ -588,7 +589,8 @@ export function AdminAnalyticsTab() {
                         </TableRow>
                       ))}
                     </TableBody>
-                  </Table>
+                    </Table>
+                  </div>
 
                   {scorecardTotalPages > 1 && (
                     <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-grid pt-4">

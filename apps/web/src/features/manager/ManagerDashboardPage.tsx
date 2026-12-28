@@ -362,12 +362,13 @@ export function ManagerDashboardPage() {
               </div>
             </div>
 
-            <CardBody className="mt-4 overflow-x-auto">
+            <CardBody className="mt-4">
               {filteredAnnotators.length === 0 ? (
                 <p className="py-4 text-[12px] text-muted">{t('manager.noAnnotatorsMatch')}</p>
               ) : (
                 <>
-                  <Table interactive>
+                  <div className="overflow-x-auto">
+                    <Table interactive>
                     <TableHeader>
                       <TableRow>
                         <TableHead>{t('manager.colAnnotator')}</TableHead>
@@ -561,7 +562,8 @@ export function ManagerDashboardPage() {
                         );
                       })}
                     </TableBody>
-                  </Table>
+                    </Table>
+                  </div>
 
                   {annotatorTotalPages > 1 && (
                     <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-grid pt-4">
@@ -671,12 +673,13 @@ export function ManagerDashboardPage() {
               ))}
             </div>
 
-            <CardBody className="mt-4 overflow-x-auto">
+            <CardBody className="mt-4">
               {filteredTickets.length === 0 ? (
                 <p className="py-4 text-[12px] text-muted">{t('manager.noTicketsMatch')}</p>
               ) : (
                 <>
-                  <Table interactive>
+                  <div className="overflow-x-auto">
+                    <Table interactive>
                     <TableHeader>
                       <TableRow>
                         <TableHead>{t('manager.colTicket')}</TableHead>
@@ -740,7 +743,8 @@ export function ManagerDashboardPage() {
                         </TableRow>
                       ))}
                     </TableBody>
-                  </Table>
+                    </Table>
+                  </div>
 
                   {ticketTotalPages > 1 && (
                     <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-grid pt-4">

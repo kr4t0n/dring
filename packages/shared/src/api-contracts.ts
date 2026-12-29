@@ -215,7 +215,7 @@ export type SaveAnnotationRequest = z.infer<typeof SaveAnnotationRequestSchema>;
 
 export const ReviewItemFeedbackSchema = z.object({
   flagged: z.boolean().default(true),
-  comment: z.string().min(1).max(1000),
+  comment: z.string().max(1000).default(''),
 });
 export type ReviewItemFeedback = z.infer<typeof ReviewItemFeedbackSchema>;
 

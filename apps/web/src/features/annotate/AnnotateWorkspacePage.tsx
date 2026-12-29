@@ -565,7 +565,7 @@ export function AnnotateWorkspacePage() {
         <p className="max-w-4xl text-[12px] leading-[1.65] text-ink">{currentItem.promptText}</p>
         {currentItem.reviewFeedback?.flagged && (
           <Alert severity="critical" title={t('workspace.reviewerFlaggedTitle')} className="mt-3">
-            {currentItem.reviewFeedback.comment}
+            {currentItem.reviewFeedback.comment.trim() || t('workspace.reviewerFlaggedNoReason')}
           </Alert>
         )}
       </Details>

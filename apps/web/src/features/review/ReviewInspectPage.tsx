@@ -1,6 +1,6 @@
 import type { ReviewDecision, ReviewItemFeedback } from '@dring/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ChevronLeft, ChevronRight, Flag } from 'lucide-react';
+import { ArrowLeft, Check, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Alert } from '../../components/nodex/alert/component';
@@ -34,7 +34,9 @@ export function ReviewInspectPage() {
   });
 
   const [activeIndex, setActiveIndex] = useState(0);
-  const [itemFeedback, setItemFeedback] = useState<Record<string, ReviewItemFeedback>>({});
+  const [itemChecks, setItemChecks] = useState<
+    Record<string, { verdict?: 'passed' | 'failed'; comment: string }>
+  >({});
   const [summaryComment, setSummaryComment] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [abortDialogOpen, setAbortDialogOpen] = useState(false);
@@ -43,9 +45,9 @@ export function ReviewInspectPage() {
     mutationFn: (decision: ReviewDecision) => {
       if (!ticketId) throw new Error('Missing ticketId');
       const cleanedFeedback: Record<string, ReviewItemFeedback> = {};
-      for (const [id, fb] of Object.entries(itemFeedback)) {
-        if (fb.flagged && fb.comment.trim().length > 0) {
-          cleanedFeedback[id] = { flagged: true, comment: fb.comment.trim() };
+      for (const [id, check] of Object.entries(itemChecks)) {
+        if (check.verdict === 'failed') {
+          cleanedFeedback[id] = { flagged: true, comment: check.comment.trim() };
         }
       }
       return apiRequest(`/api/reviews/tickets/${ticketId}`, {
@@ -89,30 +91,31 @@ export function ReviewInspectPage() {
 
   const canDecide =
     data.canSubmitReview ?? ['submitted', 'in_review'].includes(data.ticket.status);
-  const currentFeedback = itemFeedback[currentItem.ticketItemId];
-  const flaggedCount = Object.values(itemFeedback).filter(
-    (fb) => fb.flagged && fb.comment.trim().length > 0,
-  ).length;
+  const currentCheck = itemChecks[currentItem.ticketItemId];
+  const currentVerdict = currentCheck?.verdict;
+  const passedCount = Object.values(itemChecks).filter((c) => c.verdict === 'passed').length;
+  const failedCount = Object.values(itemChecks).filter((c) => c.verdict === 'failed').length;
 
-  function toggleFlag(itemId: string) {
-    setItemFeedback((prev) => {
+  function setItemVerdict(itemId: string, verdict: 'passed' | 'failed') {
+    setItemChecks((prev) => {
       const existing = prev[itemId];
-      if (existing?.flagged) {
-        const copy = { ...prev };
-        delete copy[itemId];
-        return copy;
+      if (existing?.verdict === verdict) {
+        return {
+          ...prev,
+          [itemId]: { verdict: undefined, comment: existing.comment },
+        };
       }
       return {
         ...prev,
-        [itemId]: { flagged: true, comment: existing?.comment ?? '' },
+        [itemId]: { verdict, comment: existing?.comment ?? '' },
       };
     });
   }
 
-  function updateFlagComment(itemId: string, comment: string) {
-    setItemFeedback((prev) => ({
+  function updateFailComment(itemId: string, comment: string) {
+    setItemChecks((prev) => ({
       ...prev,
-      [itemId]: { flagged: true, comment },
+      [itemId]: { verdict: 'failed', comment },
     }));
   }
 
@@ -175,7 +178,15 @@ export function ReviewInspectPage() {
           })}
           size="sm"
         />
-        <Stat label={t('reviewInspect.statFlagged')} value={flaggedCount} size="sm" />
+        <Stat
+          label={t('reviewInspect.statFlagged')}
+          value={failedCount}
+          note={t('reviewInspect.statPassedNote', {
+            passed: passedCount,
+            total: data.items.length,
+          })}
+          size="sm"
+        />
       </StatGroup>
 
       {/* Item stepper */}
@@ -183,7 +194,9 @@ export function ReviewInspectPage() {
         <div className="flex flex-wrap items-center gap-1.5">
           {data.items.map((item, idx) => {
             const active = idx === activeIndex;
-            const isFlagged = Boolean(itemFeedback[item.ticketItemId]?.flagged);
+            const verdict = itemChecks[item.ticketItemId]?.verdict;
+            const isFailed = verdict === 'failed';
+            const isPassed = verdict === 'passed';
             return (
               <button
                 key={item.ticketItemId}
@@ -193,13 +206,16 @@ export function ReviewInspectPage() {
                   'inline-flex h-8 min-w-[36px] items-center justify-center gap-1 rounded-pill border px-2.5 text-[11px] font-semibold transition-colors duration-control',
                   active
                     ? 'border-ink bg-ink text-paper'
-                    : isFlagged
-                      ? 'border-dashed border-ink text-ink'
-                      : 'border-grid text-ink hover:border-ink',
+                    : isFailed
+                      ? 'border-dashed border-ink bg-paper text-ink'
+                      : isPassed
+                        ? 'border-ink bg-paper text-ink'
+                        : 'border-grid text-muted hover:border-ink hover:text-ink',
                 ].join(' ')}
               >
                 <span>{idx + 1}</span>
-                {isFlagged && <span className="text-[9px]">!</span>}
+                {isPassed && <Check className="h-3 w-3 shrink-0" aria-hidden="true" />}
+                {isFailed && <X className="h-3 w-3 shrink-0" aria-hidden="true" />}
               </button>
             );
           })}
@@ -270,9 +286,9 @@ export function ReviewInspectPage() {
         }
       />
 
-      {/* Read-only Annotator Submission + Item Flag */}
+      {/* Read-only Annotator Submission + Item Pass/Failed Check */}
       <div className="grid grid-cols-1 gap-grid-gap lg:grid-cols-3">
-        <Card className="lg:col-span-2">
+        <Card className="flex flex-col lg:col-span-2">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <div>
               <CardTitle>{t('reviewInspect.judgmentTitle')}</CardTitle>
@@ -284,7 +300,7 @@ export function ReviewInspectPage() {
             </div>
             <Badge variant="solid">{tChoice(currentItem.annotation?.rawOverallChoice)}</Badge>
           </div>
-          <CardBody className="space-y-4">
+          <CardBody className="flex flex-1 flex-col space-y-4">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {data.rubric.dimensions.map((dim) => {
                 const localizedDim = tRubricDimension(dim.key, dim.label, dim.description);
@@ -317,29 +333,70 @@ export function ReviewInspectPage() {
             </div>
 
             {canDecide && (
-              <>
+              <div className="mt-auto space-y-3 pt-2">
                 <Rule dashed />
-                <div className="space-y-3">
-                  <Button
-                    variant={currentFeedback?.flagged ? 'solid' : 'outline'}
-                    onClick={() => toggleFlag(currentItem.ticketItemId)}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-muted">
+                    {t('reviewInspect.itemVerdictHeading')}
+                  </p>
+                  <span
+                    className={`font-mono text-[10.5px] ${
+                      currentVerdict ? 'font-semibold text-ink' : 'text-muted'
+                    }`}
                   >
-                    <Flag className="h-3.5 w-3.5" />
-                    {currentFeedback?.flagged
-                      ? t('reviewInspect.flaggedForRevision')
-                      : t('reviewInspect.flagThisPair')}
-                  </Button>
-                  {currentFeedback?.flagged && (
+                    {currentVerdict === 'passed'
+                      ? t('reviewInspect.itemVerdictPassed')
+                      : currentVerdict === 'failed'
+                        ? t('reviewInspect.itemVerdictFailed')
+                        : t('reviewInspect.itemVerdictUnmarked')}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    aria-pressed={currentVerdict === 'passed'}
+                    onClick={() => setItemVerdict(currentItem.ticketItemId, 'passed')}
+                    className={[
+                      'inline-flex min-h-[38px] items-center justify-center gap-2 rounded-pill border px-4 py-2 text-[12.5px] font-semibold tracking-[0.01em] transition-colors duration-control focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-ink',
+                      currentVerdict === 'passed'
+                        ? 'border-ink bg-ink text-paper'
+                        : 'border-border bg-paper text-ink hover:border-ink',
+                    ].join(' ')}
+                  >
+                    <Check className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
+                    <span>{t('reviewInspect.itemPass')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={currentVerdict === 'failed'}
+                    onClick={() => setItemVerdict(currentItem.ticketItemId, 'failed')}
+                    className={[
+                      'inline-flex min-h-[38px] items-center justify-center gap-2 rounded-pill border px-4 py-2 text-[12.5px] font-semibold tracking-[0.01em] transition-colors duration-control focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-ink',
+                      currentVerdict === 'failed'
+                        ? 'border-ink bg-ink text-paper'
+                        : 'border-border bg-paper text-ink hover:border-ink',
+                    ].join(' ')}
+                  >
+                    <X className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
+                    <span>{t('reviewInspect.itemFail')}</span>
+                  </button>
+                </div>
+
+                {currentVerdict === 'failed' && (
+                  <div className="rounded-[10px] border border-dashed border-border bg-paper p-3">
                     <Textarea
                       label={t('reviewInspect.itemFeedbackLabel')}
                       placeholder={t('reviewInspect.itemFeedbackPlaceholder')}
                       rows={2}
-                      value={currentFeedback.comment}
-                      onChange={(e) => updateFlagComment(currentItem.ticketItemId, e.target.value)}
+                      value={currentCheck?.comment ?? ''}
+                      onChange={(e) =>
+                        updateFailComment(currentItem.ticketItemId, e.target.value)
+                      }
                     />
-                  )}
-                </div>
-              </>
+                  </div>
+                )}
+              </div>
             )}
           </CardBody>
         </Card>

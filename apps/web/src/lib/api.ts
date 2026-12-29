@@ -110,6 +110,9 @@ export interface TicketWorkspaceResponse {
     id: string;
     matchId: string;
     matchName: string;
+    matchStatus: MatchStatus;
+    matchStartsAt: string | null;
+    matchEndsAt: string | null;
     sequenceNumber: number;
     status: TicketStatus;
     revision: number;
@@ -117,6 +120,7 @@ export interface TicketWorkspaceResponse {
     reviewerId: string | null;
     submittedAt: string | null;
     reviewedAt: string | null;
+    droppedAt: string | null;
   };
   rubric: {
     id: string;
@@ -139,6 +143,9 @@ export interface AnnotateQueueTicketDto {
   id: string;
   matchId: string;
   matchName: string;
+  matchStatus: MatchStatus;
+  startsAt: string | null;
+  endsAt: string | null;
   category: ArtifactCategory;
   sequenceNumber: number;
   status: TicketStatus;
@@ -153,6 +160,7 @@ export interface AnnotateQueueTicketDto {
   } | null;
   assignedAt: string | null;
   submittedAt: string | null;
+  droppedAt: string | null;
 }
 
 export interface ReviewQueueTicketDto {
@@ -212,6 +220,7 @@ export interface ManagerTicketStatusBreakdownDto {
   approved: number;
   rejected: number;
   aborted: number;
+  dropped: number;
 }
 
 export interface ManagerRefDto {
@@ -458,6 +467,8 @@ export interface MatchListItemDto {
   matchType: MatchType;
   splitConfig: SplitConfig;
   status: MatchStatus;
+  startsAt: string | null;
+  endsAt: string | null;
   createdAt: string;
   pairCount: number;
   ticketCount: number;
@@ -480,6 +491,7 @@ export interface MatchDetailResponse {
     domains: string[];
     submittedAt: string | null;
     reviewedAt: string | null;
+    droppedAt: string | null;
   }>;
 }
 
@@ -710,6 +722,7 @@ export interface MatchHealthRowDto {
   approved: number;
   rejected: number;
   aborted: number;
+  dropped: number;
   annotationsCount: number;
   overlappedPairs: number;
   rawAgreement: number | null;

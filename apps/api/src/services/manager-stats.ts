@@ -48,6 +48,7 @@ export interface TicketStatusBreakdown {
   approved: number;
   rejected: number;
   aborted: number;
+  dropped: number;
 }
 
 export interface ManagerAnnotatorStats {
@@ -120,6 +121,7 @@ function createEmptyTicketCounts(): TicketStatusBreakdown {
     approved: 0,
     rejected: 0,
     aborted: 0,
+    dropped: 0,
   };
 }
 
@@ -146,6 +148,9 @@ function incrementTicketCount(counts: TicketStatusBreakdown, status: TicketStatu
       break;
     case 'aborted':
       counts.aborted += 1;
+      break;
+    case 'dropped':
+      counts.dropped += 1;
       break;
     default:
       break;
@@ -339,7 +344,8 @@ export function buildManagerOverview(params: {
     if (status === 'rejected') return 1;
     if (status === 'approved') return 2;
     if (status === 'aborted') return 3;
-    return 4;
+    if (status === 'dropped') return 4;
+    return 5;
   };
 
   ticketRows.sort((a, b) => {

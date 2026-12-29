@@ -29,7 +29,14 @@ import { useI18n } from '../../lib/i18n';
 import { AnnotatorScorecardCard } from './AnnotatorScorecardCard';
 
 type AnnotatorFilterMode = 'all' | 'active' | 'pending';
-type TicketStatusFilter = 'all' | 'awaiting' | 'approved' | 'rejected' | 'aborted' | 'working';
+type TicketStatusFilter =
+  | 'all'
+  | 'awaiting'
+  | 'approved'
+  | 'rejected'
+  | 'aborted'
+  | 'dropped'
+  | 'working';
 
 const ANNOTATORS_PAGE_SIZE = 15;
 const TICKETS_PAGE_SIZE = 20;
@@ -148,6 +155,7 @@ export function ManagerDashboardPage() {
       approved: list.filter((tk) => tk.status === 'approved').length,
       rejected: list.filter((tk) => tk.status === 'rejected').length,
       aborted: list.filter((tk) => tk.status === 'aborted').length,
+      dropped: list.filter((tk) => tk.status === 'dropped').length,
       working: list.filter((tk) => tk.status === 'assigned' || tk.status === 'in_progress').length,
     };
   }, [ticketsMatchingSearch]);
@@ -163,6 +171,8 @@ export function ManagerDashboardPage() {
           return tk.status === 'rejected';
         case 'aborted':
           return tk.status === 'aborted';
+        case 'dropped':
+          return tk.status === 'dropped';
         case 'working':
           return tk.status === 'assigned' || tk.status === 'in_progress';
         default:
@@ -695,6 +705,10 @@ export function ManagerDashboardPage() {
                   [
                     'aborted',
                     t('manager.statusFilterAborted', { count: ticketFilterCounts.aborted }),
+                  ],
+                  [
+                    'dropped',
+                    t('manager.statusFilterDropped', { count: ticketFilterCounts.dropped }),
                   ],
                   [
                     'working',

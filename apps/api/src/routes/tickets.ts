@@ -3,7 +3,7 @@ import {
   mapRawToCanonicalChoice,
   mapRawToCanonicalDimensions,
 } from '@dring/shared';
-import { and, asc, desc, eq, inArray, isNull, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, lte, or } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { DbClient } from '../db/index.js';
 import {
@@ -20,6 +20,12 @@ import {
 } from '../db/schema.js';
 import { requireAnyRole } from '../plugins/auth.js';
 import { isUserManagedBy } from '../services/manager-access.js';
+import {
+  canAnnotatorViewMatch,
+  evaluateAnnotatorTicketAction,
+  reconcileMatchById,
+  reconcileMatchLifecycles,
+} from '../services/match-lifecycle.js';
 import type { S3Service } from '../services/s3.js';
 import { signPreviewManifest } from './artifacts.js';
 import { checkAnnotatorOverlapConflict } from './matches.js';
@@ -164,6 +170,9 @@ export async function buildBlindTicketWorkspace(
       id: ticket.id,
       matchId: ticket.matchId,
       matchName: match.name,
+      matchStatus: match.status,
+      matchStartsAt: match.startsAt,
+      matchEndsAt: match.endsAt,
       sequenceNumber: ticket.sequenceNumber,
       status: ticket.status,
       revision: ticket.revision,
@@ -171,6 +180,7 @@ export async function buildBlindTicketWorkspace(
       reviewerId: ticket.reviewerId,
       submittedAt: ticket.submittedAt,
       reviewedAt: ticket.reviewedAt,
+      droppedAt: ticket.droppedAt,
     },
     rubric: {
       id: rubric.id,
@@ -197,10 +207,50 @@ export function registerTicketRoutes(
   db: DbClient,
   s3: S3Service,
 ): void {
-  // Annotator ticket queue: assigned to me + open claimable tickets
+  // Annotator ticket queue: assigned to me + open claimable tickets from live matches,
+  // plus own already-submitted/rejected/closed tickets from completed matches.
+  // Scheduled, draft, and future-start matches are strictly hidden from annotators.
   app.get('/api/tickets/annotate', async (request, reply) => {
     const caller = requireAnyRole(request, reply, ['annotator', 'admin']);
     if (!caller) return;
+
+    const now = new Date();
+    await reconcileMatchLifecycles(db, now);
+
+    const liveActiveMatch = and(
+      eq(matches.status, 'active'),
+      or(isNull(matches.startsAt), lte(matches.startsAt, now)),
+      or(isNull(matches.endsAt), gt(matches.endsAt, now)),
+    );
+
+    const completedHistoryMatch = and(
+      eq(matches.status, 'completed'),
+      or(isNull(matches.startsAt), lte(matches.startsAt, now)),
+    );
+
+    const queueCondition = caller.isServiceToken
+      ? and(liveActiveMatch, isNull(tickets.annotatorId), eq(tickets.status, 'open'))
+      : or(
+          and(
+            liveActiveMatch,
+            or(
+              eq(tickets.annotatorId, caller.id),
+              and(isNull(tickets.annotatorId), eq(tickets.status, 'open')),
+            ),
+          ),
+          and(
+            completedHistoryMatch,
+            eq(tickets.annotatorId, caller.id),
+            inArray(tickets.status, [
+              'rejected',
+              'submitted',
+              'in_review',
+              'approved',
+              'aborted',
+              'dropped',
+            ]),
+          ),
+        );
 
     const rows = await db
       .select({
@@ -209,17 +259,7 @@ export function registerTicketRoutes(
       })
       .from(tickets)
       .innerJoin(matches, eq(tickets.matchId, matches.id))
-      .where(
-        and(
-          eq(matches.status, 'active'),
-          caller.isServiceToken
-            ? and(isNull(tickets.annotatorId), eq(tickets.status, 'open'))
-            : or(
-                eq(tickets.annotatorId, caller.id),
-                and(isNull(tickets.annotatorId), eq(tickets.status, 'open')),
-              ),
-        ),
-      )
+      .where(queueCondition)
       .orderBy(desc(tickets.createdAt), asc(tickets.sequenceNumber));
 
     const ticketIds = rows.map((r) => r.ticket.id);
@@ -268,6 +308,9 @@ export function registerTicketRoutes(
           id: ticket.id,
           matchId: ticket.matchId,
           matchName: match.name,
+          matchStatus: match.status,
+          startsAt: match.startsAt,
+          endsAt: match.endsAt,
           category: match.category,
           sequenceNumber: ticket.sequenceNumber,
           status: ticket.status,
@@ -285,6 +328,7 @@ export function registerTicketRoutes(
             : null,
           assignedAt: ticket.assignedAt,
           submittedAt: ticket.submittedAt,
+          droppedAt: ticket.droppedAt,
         };
       }),
     });
@@ -299,15 +343,41 @@ export function registerTicketRoutes(
         .send({ error: 'Service API tokens cannot perform human annotation actions' });
     }
 
-    const [ticket] = await db
-      .select()
+    const [initialTicket] = await db
+      .select({ id: tickets.id, matchId: tickets.matchId })
       .from(tickets)
       .where(eq(tickets.id, request.params.id))
       .limit(1);
-    if (!ticket) {
+    if (!initialTicket) {
       return reply.code(404).send({ error: 'Ticket not found' });
     }
-    if (ticket.status !== 'open' || ticket.annotatorId !== null) {
+
+    const now = new Date();
+    await reconcileMatchById(db, initialTicket.matchId, now);
+
+    const [ticketRow] = await db
+      .select({ ticket: tickets, match: matches })
+      .from(tickets)
+      .innerJoin(matches, eq(tickets.matchId, matches.id))
+      .where(eq(tickets.id, initialTicket.id))
+      .limit(1);
+    if (!ticketRow) {
+      return reply.code(404).send({ error: 'Ticket not found' });
+    }
+    const { ticket, match } = ticketRow;
+
+    const actionCheck = evaluateAnnotatorTicketAction({
+      matchStatus: match.status,
+      startsAt: match.startsAt,
+      endsAt: match.endsAt,
+      ticketStatus: ticket.status,
+      action: 'claim',
+      now,
+    });
+    if (!actionCheck.allowed) {
+      return reply.code(409).send({ error: actionCheck.message });
+    }
+    if (ticket.annotatorId !== null) {
       return reply.code(409).send({ error: 'Ticket is no longer open for claiming' });
     }
 
@@ -345,6 +415,18 @@ export function registerTicketRoutes(
     const caller = requireAnyRole(request, reply, ['annotator', 'reviewer', 'manager', 'admin']);
     if (!caller) return;
 
+    const [ticketMeta] = await db
+      .select({ matchId: tickets.matchId })
+      .from(tickets)
+      .where(eq(tickets.id, request.params.id))
+      .limit(1);
+    if (!ticketMeta) {
+      return reply.code(404).send({ error: 'Ticket not found' });
+    }
+
+    const now = new Date();
+    await reconcileMatchById(db, ticketMeta.matchId, now);
+
     const workspace = await buildBlindTicketWorkspace(db, s3, request.params.id);
     if (!workspace) {
       return reply.code(404).send({ error: 'Ticket not found' });
@@ -364,6 +446,18 @@ export function registerTicketRoutes(
 
     if (!isAdmin && !isAssignedAnnotator && !isEligibleReviewer && !isManagedAnnotator) {
       return reply.code(403).send({ error: 'You do not have access to this ticket workspace' });
+    }
+
+    if (
+      !isAdmin &&
+      !isEligibleReviewer &&
+      !isManagedAnnotator &&
+      !canAnnotatorViewMatch(
+        { status: workspace.ticket.matchStatus, startsAt: workspace.ticket.matchStartsAt },
+        now,
+      )
+    ) {
+      return reply.code(403).send({ error: 'This match is not yet available for annotation.' });
     }
 
     return reply.send(workspace);
@@ -387,21 +481,43 @@ export function registerTicketRoutes(
           .send({ error: 'Invalid annotation payload', details: parsed.error.flatten() });
       }
 
-      const [ticket] = await db
-        .select()
+      const [initialTicket] = await db
+        .select({ id: tickets.id, matchId: tickets.matchId })
         .from(tickets)
         .where(eq(tickets.id, request.params.ticketId))
         .limit(1);
-      if (!ticket) {
+      if (!initialTicket) {
         return reply.code(404).send({ error: 'Ticket not found' });
       }
+
+      const now = new Date();
+      await reconcileMatchById(db, initialTicket.matchId, now);
+
+      const [ticketRow] = await db
+        .select({ ticket: tickets, match: matches })
+        .from(tickets)
+        .innerJoin(matches, eq(tickets.matchId, matches.id))
+        .where(eq(tickets.id, initialTicket.id))
+        .limit(1);
+      if (!ticketRow) {
+        return reply.code(404).send({ error: 'Ticket not found' });
+      }
+      const { ticket, match } = ticketRow;
+
       if (ticket.annotatorId !== caller.id) {
         return reply.code(403).send({ error: 'Only the assigned annotator can label this ticket' });
       }
-      if (!['assigned', 'in_progress', 'rejected'].includes(ticket.status)) {
-        return reply.code(409).send({
-          error: `Ticket in status "${ticket.status}" cannot be edited`,
-        });
+
+      const actionCheck = evaluateAnnotatorTicketAction({
+        matchStatus: match.status,
+        startsAt: match.startsAt,
+        endsAt: match.endsAt,
+        ticketStatus: ticket.status,
+        action: 'edit',
+        now,
+      });
+      if (!actionCheck.allowed) {
+        return reply.code(409).send({ error: actionCheck.message });
       }
 
       const [item] = await db
@@ -497,31 +613,50 @@ export function registerTicketRoutes(
         .send({ error: 'Service API tokens cannot perform human annotation actions' });
     }
 
-    const [ticket] = await db
-      .select()
+    const [initialTicket] = await db
+      .select({ id: tickets.id, matchId: tickets.matchId })
       .from(tickets)
       .where(eq(tickets.id, request.params.id))
       .limit(1);
-    if (!ticket) {
+    if (!initialTicket) {
       return reply.code(404).send({ error: 'Ticket not found' });
     }
+
+    const now = new Date();
+    await reconcileMatchById(db, initialTicket.matchId, now);
+
+    const [ticketRow] = await db
+      .select({ ticket: tickets, match: matches })
+      .from(tickets)
+      .innerJoin(matches, eq(tickets.matchId, matches.id))
+      .where(eq(tickets.id, initialTicket.id))
+      .limit(1);
+    if (!ticketRow) {
+      return reply.code(404).send({ error: 'Ticket not found' });
+    }
+    const { ticket, match } = ticketRow;
+
     if (ticket.annotatorId !== caller.id) {
       return reply.code(403).send({ error: 'Only the assigned annotator can submit this ticket' });
     }
-    if (!['assigned', 'in_progress', 'rejected'].includes(ticket.status)) {
-      return reply.code(409).send({
-        error: `Ticket in status "${ticket.status}" cannot be submitted`,
-      });
+
+    const actionCheck = evaluateAnnotatorTicketAction({
+      matchStatus: match.status,
+      startsAt: match.startsAt,
+      endsAt: match.endsAt,
+      ticketStatus: ticket.status,
+      action: 'submit',
+      now,
+    });
+    if (!actionCheck.allowed) {
+      return reply.code(409).send({ error: actionCheck.message });
     }
 
-    const [match] = await db.select().from(matches).where(eq(matches.id, ticket.matchId)).limit(1);
-    const [rubric] = match
-      ? await db
-          .select()
-          .from(rubricTemplates)
-          .where(eq(rubricTemplates.id, match.rubricTemplateId))
-          .limit(1)
-      : [];
+    const [rubric] = await db
+      .select()
+      .from(rubricTemplates)
+      .where(eq(rubricTemplates.id, match.rubricTemplateId))
+      .limit(1);
 
     const [items, savedAnnotations] = await Promise.all([
       db.select().from(ticketItems).where(eq(ticketItems.ticketId, ticket.id)),
@@ -554,16 +689,16 @@ export function registerTicketRoutes(
       });
     }
 
-    const now = new Date();
+    const submittedAt = new Date();
     const updated = await db.transaction(async (tx) => {
       await tx
         .update(annotations)
-        .set({ isDraft: false, submittedAt: now, updatedAt: now })
+        .set({ isDraft: false, submittedAt, updatedAt: submittedAt })
         .where(and(eq(annotations.ticketId, ticket.id), eq(annotations.revision, ticket.revision)));
 
       const [t] = await tx
         .update(tickets)
-        .set({ status: 'submitted', submittedAt: now })
+        .set({ status: 'submitted', submittedAt })
         .where(eq(tickets.id, ticket.id))
         .returning();
 

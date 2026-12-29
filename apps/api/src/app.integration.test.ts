@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp, type AppContext } from './app.js';
 import { loadConfig } from './config.js';
-import { matchPairs, userRoles, users } from './db/schema.js';
+import { matchPairs, matches, tickets, userRoles, users } from './db/schema.js';
 import { hashPassword } from './services/password.js';
 import { canonicalizeEmail } from './services/registration.js';
 
@@ -1758,5 +1758,174 @@ describe.skipIf(!SHOULD_RUN)('dring end-to-end API integration (Postgres + RustF
     expect(
       (detachFormerMgr1.json().user.managers as Array<{ id: string }>).map((m) => m.id),
     ).toEqual([mgr2Id]);
+  });
+
+  it('provisions scheduled matches hidden until startsAt and auto-drops only never-submitted tickets at endsAt', async () => {
+    const startsAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    const endsAt = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
+
+    // 1. Create a match scheduled in the future
+    const createRes = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/admin/matches',
+      headers: { cookie: adminCookie },
+      payload: {
+        name: 'Scheduled Lifecycle Wave',
+        description: 'Provisioned in advance',
+        category: 'slides',
+        matchType: 'multi_model_pool',
+        splitConfig: {
+          ticketSize: 6,
+          overlapCount: 2,
+          positionSwapRatio: 0.5,
+          intraRepeatRatio: 0,
+          seed: 77,
+        },
+        generateTicketsNow: true,
+        startsAt,
+        endsAt,
+      },
+    });
+    expect(createRes.statusCode).toBe(201);
+    const createdMatchId = createRes.json().match.id as string;
+    expect(createRes.json().match.status).toBe('scheduled');
+
+    // 2. Admin can pre-assign tickets while scheduled
+    const detailRes = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/admin/matches/${createdMatchId}`,
+      headers: { cookie: adminCookie },
+    });
+    const mTickets = detailRes.json().tickets as Array<{ id: string; status: string }>;
+    expect(mTickets.length).toBeGreaterThanOrEqual(2);
+    const tSubmitId = mTickets[0]!.id;
+    const tDropId = mTickets[1]!.id;
+
+    const assign1 = await ctx.app.inject({
+      method: 'PATCH',
+      url: `/api/admin/tickets/${tSubmitId}/assign`,
+      headers: { cookie: adminCookie },
+      payload: { annotatorId: ids.annotator1 },
+    });
+    expect(assign1.statusCode).toBe(200);
+    const assign2 = await ctx.app.inject({
+      method: 'PATCH',
+      url: `/api/admin/tickets/${tDropId}/assign`,
+      headers: { cookie: adminCookie },
+      payload: { annotatorId: ids.annotator2 },
+    });
+    expect(assign2.statusCode).toBe(200);
+
+    // 3. Before startsAt, annotator queue & direct workspace URL are completely blocked
+    const queueBefore = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/tickets/annotate',
+      headers: { cookie: annotator1Cookie },
+    });
+    expect(queueBefore.statusCode).toBe(200);
+    expect(
+      (queueBefore.json().tickets as Array<{ matchId: string }>).some(
+        (t) => t.matchId === createdMatchId,
+      ),
+    ).toBe(false);
+
+    const wsBefore = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/tickets/${tSubmitId}/workspace`,
+      headers: { cookie: annotator1Cookie },
+    });
+    expect(wsBefore.statusCode).toBe(403);
+
+    // 4. Advance startsAt into the past -> reconciles automatically to active & visible to annotators
+    await ctx.dbConn.db
+      .update(matches)
+      .set({ startsAt: new Date(Date.now() - 60_000) })
+      .where(eq(matches.id, createdMatchId));
+
+    const queueLive = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/tickets/annotate',
+      headers: { cookie: annotator1Cookie },
+    });
+    expect(queueLive.statusCode).toBe(200);
+    expect(
+      (queueLive.json().tickets as Array<{ id: string }>).some((t) => t.id === tSubmitId),
+    ).toBe(true);
+
+    // Annotator 1 submits tSubmitId; Annotator 2 leaves tDropId unsubmitted
+    const ws1 = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/tickets/${tSubmitId}/workspace`,
+      headers: { cookie: annotator1Cookie },
+    });
+    expect(ws1.statusCode).toBe(200);
+    for (const item of ws1.json().items as Array<{ ticketItemId: string }>) {
+      const saveRes = await ctx.app.inject({
+        method: 'PUT',
+        url: `/api/tickets/${tSubmitId}/items/${item.ticketItemId}/annotation`,
+        headers: { cookie: annotator1Cookie },
+        payload: {
+          rawOverallChoice: 'left',
+          rawDimensionScores: {
+            visual_aesthetics: -1,
+            layout_composition: -1,
+            clarity_readability: -1,
+            prompt_adherence: -1,
+          },
+          note: 'On-time submission.',
+          timeSpentMs: 12_000,
+          isDraft: true,
+        },
+      });
+      expect(saveRes.statusCode).toBe(200);
+    }
+    const subRes = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/tickets/${tSubmitId}/submit`,
+      headers: { cookie: annotator1Cookie },
+    });
+    expect(subRes.statusCode).toBe(200);
+
+    // 5. Advance endsAt into the past -> match auto-completes, tDropId becomes dropped, tSubmitId stays submitted
+    await ctx.dbConn.db
+      .update(matches)
+      .set({ endsAt: new Date(Date.now() - 10_000) })
+      .where(eq(matches.id, createdMatchId));
+
+    const detailAfter = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/admin/matches/${createdMatchId}`,
+      headers: { cookie: adminCookie },
+    });
+    expect(detailAfter.statusCode).toBe(200);
+    expect(detailAfter.json().match.status).toBe('completed');
+    const afterTickets = detailAfter.json().tickets as Array<{ id: string; status: string }>;
+    expect(afterTickets.find((t) => t.id === tSubmitId)?.status).toBe('submitted');
+    expect(afterTickets.find((t) => t.id === tDropId)?.status).toBe('dropped');
+
+    // Reassigning a dropped ticket is blocked (409)
+    const reassignDropped = await ctx.app.inject({
+      method: 'PATCH',
+      url: `/api/admin/tickets/${tDropId}/assign`,
+      headers: { cookie: adminCookie },
+      payload: { annotatorId: ids.annotator1 },
+    });
+    expect(reassignDropped.statusCode).toBe(409);
+
+    // Submitting a dropped ticket is blocked (409)
+    const lateSubmit = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/tickets/${tDropId}/submit`,
+      headers: { cookie: annotator2Cookie },
+    });
+    expect(lateSubmit.statusCode).toBe(409);
+
+    // Verify tickets.droppedAt was recorded
+    const [droppedRow] = await ctx.dbConn.db
+      .select({ droppedAt: tickets.droppedAt })
+      .from(tickets)
+      .where(eq(tickets.id, tDropId))
+      .limit(1);
+    expect(droppedRow?.droppedAt).toBeTruthy();
   });
 });

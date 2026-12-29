@@ -442,12 +442,16 @@ describe('Inter-annotator agreement metrics', () => {
       [
         { matchId: 'm-cross', status: 'approved' },
         { matchId: 'm-cross', status: 'approved' },
+        { matchId: 'm-cross', status: 'dropped' },
       ],
       records,
     );
     expect(matchesSummary[0]!.swapChecked).toBe(2);
     expect(matchesSummary[0]!.swapConsistent).toBe(1);
     expect(matchesSummary[0]!.swapConsistencyRate).toBe(50);
+    expect(matchesSummary[0]!.dropped).toBe(1);
+    expect(matchesSummary[0]!.activeTickets).toBe(2);
+    expect(matchesSummary[0]!.completionPct).toBe(100);
   });
 
   it('summarizes and sorts pair inspection annotations matching contested-pair tally rules', () => {

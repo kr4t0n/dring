@@ -4,10 +4,12 @@ import { seedDatabase } from './cli/seed.js';
 import { runMigrations } from './db/migrate.js';
 import { userRoles, users } from './db/schema.js';
 import { ensureDefaultSlidesRubric } from './services/ingest.js';
+import { reconcileMatchLifecycles } from './services/match-lifecycle.js';
 import { hashPassword } from './services/password.js';
 import { canonicalizeEmail, normalizeEmail } from './services/registration.js';
 
 const BOOTSTRAP_ADMIN_ROLES: UserRole[] = ['admin', 'viewer', 'reviewer', 'annotator'];
+const MATCH_LIFECYCLE_SWEEP_MS = 30_000;
 
 async function main() {
   const { app, config, dbConn, s3 } = await buildApp();
@@ -50,12 +52,31 @@ async function main() {
       }
     }
 
+    await reconcileMatchLifecycles(dbConn.db);
     await app.listen({ port: config.API_PORT, host: config.API_HOST });
+
+    const lifecycleTimer = setInterval(() => {
+      void reconcileMatchLifecycles(dbConn.db)
+        .then((res) => {
+          if (
+            res.activatedMatchIds.length > 0 ||
+            res.completedMatchIds.length > 0 ||
+            res.droppedTicketCount > 0
+          ) {
+            app.log.info(res, 'Reconciled scheduled/expired matches');
+          }
+        })
+        .catch((err) => {
+          app.log.error(err, 'Match lifecycle sweep failed');
+        });
+    }, MATCH_LIFECYCLE_SWEEP_MS);
+    lifecycleTimer.unref();
 
     let shuttingDown = false;
     const shutdown = async (signal: string) => {
       if (shuttingDown) return;
       shuttingDown = true;
+      clearInterval(lifecycleTimer);
       app.log.info({ signal }, 'Received shutdown signal; draining active requests');
       try {
         await app.close();

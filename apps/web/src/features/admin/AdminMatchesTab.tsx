@@ -1,6 +1,6 @@
 import type { ConsistencyCheckScope, MatchStatus, MatchType } from '@dring/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, RefreshCw } from 'lucide-react';
+import { CalendarClock, Plus, RefreshCw } from 'lucide-react';
 import { useState } from 'react';
 import { Alert } from '../../components/nodex/alert/component';
 import { Badge } from '../../components/nodex/badge/component';
@@ -30,6 +30,7 @@ import {
   type MatchPreviewResponse,
 } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
+import { datetimeLocalToIso, isoToDatetimeLocal } from '../../lib/schedule';
 
 function ticketStatusState(status: string): 'idle' | 'working' | 'done' | 'failed' {
   if (status === 'approved') return 'done';
@@ -49,10 +50,12 @@ function formatUserOption(name: string, background: string): string {
 
 export function AdminMatchesTab() {
   const queryClient = useQueryClient();
-  const { t, tMatchStatus, tMatchType, tTicketStatus } = useI18n();
+  const { t, tMatchStatus, tMatchType, tTicketStatus, formatDateTime } = useI18n();
 
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [startsAt, setStartsAt] = useState('');
+  const [endsAt, setEndsAt] = useState('');
   const [matchType, setMatchType] = useState<MatchType>('multi_model_pool');
   const [includeSameModelTrials, setIncludeSameModelTrials] = useState(false);
   const [selectedDatasets, setSelectedDatasets] = useState<string[]>([]);
@@ -72,6 +75,12 @@ export function AdminMatchesTab() {
   const [formSuccess, setFormSuccess] = useState<string | null>(null);
   const [selectedMatchId, setSelectedMatchId] = useState<string | null>(null);
   const [assignError, setAssignError] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [editingSchedule, setEditingSchedule] = useState(false);
+  const [editStartsAt, setEditStartsAt] = useState('');
+  const [editEndsAt, setEditEndsAt] = useState('');
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
+  const [scheduleSuccess, setScheduleSuccess] = useState<string | null>(null);
 
   const filtersQuery = useQuery({
     queryKey: ['artifact-filters'],
@@ -96,6 +105,12 @@ export function AdminMatchesTab() {
     queryFn: () => apiRequest<MatchDetailResponse>(`/api/admin/matches/${effectiveMatchId}`),
   });
 
+  const startsAtIso = datetimeLocalToIso(startsAt);
+  const endsAtIso = datetimeLocalToIso(endsAt);
+  const createWindowInvalid = Boolean(
+    startsAtIso && endsAtIso && Date.parse(endsAtIso) <= Date.parse(startsAtIso),
+  );
+
   function buildPayload() {
     const parsedMaxPairs = maxPairs.trim() ? Math.round(Number(maxPairs)) : undefined;
     return {
@@ -119,6 +134,8 @@ export function AdminMatchesTab() {
         consistencyCheckScope,
         seed: Number.isFinite(Number(seed)) ? Math.round(Number(seed)) : 2026,
       },
+      startsAt: startsAtIso ?? undefined,
+      endsAt: endsAtIso ?? undefined,
       generateTicketsNow: true,
     };
   }
@@ -157,8 +174,14 @@ export function AdminMatchesTab() {
       );
       setName('');
       setDescription('');
+      setStartsAt('');
+      setEndsAt('');
       setPreview(null);
       setSelectedMatchId(created.match.id);
+      setEditingSchedule(false);
+      setScheduleError(null);
+      setScheduleSuccess(null);
+      setStatusError(null);
       void queryClient.invalidateQueries({ queryKey: ['matches-list'] });
     },
     onError: (err) => {
@@ -174,8 +197,51 @@ export function AdminMatchesTab() {
         body: JSON.stringify({ status }),
       }),
     onSuccess: () => {
+      setStatusError(null);
+      setEditingSchedule(false);
       void queryClient.invalidateQueries({ queryKey: ['matches-list'] });
       void queryClient.invalidateQueries({ queryKey: ['admin-match-detail', effectiveMatchId] });
+    },
+    onError: (err) => {
+      setStatusError(err instanceof Error ? err.message : t('adminMatches.statusUpdateFailed'));
+    },
+  });
+
+  const updateMatchScheduleMutation = useMutation({
+    mutationFn: ({
+      id,
+      startsAt: nextStartsAt,
+      endsAt: nextEndsAt,
+      lockStart,
+    }: {
+      id: string;
+      startsAt: string | null;
+      endsAt: string | null;
+      lockStart: boolean;
+    }) => {
+      const payload: { startsAt?: string | null; endsAt: string | null } = {
+        endsAt: nextEndsAt,
+      };
+      if (!lockStart) {
+        payload.startsAt = nextStartsAt;
+      }
+      return apiRequest(`/api/admin/matches/${id}/schedule`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      });
+    },
+    onSuccess: () => {
+      setScheduleError(null);
+      setScheduleSuccess(t('adminMatches.scheduleUpdated'));
+      setEditingSchedule(false);
+      void queryClient.invalidateQueries({ queryKey: ['matches-list'] });
+      void queryClient.invalidateQueries({ queryKey: ['admin-match-detail', effectiveMatchId] });
+    },
+    onError: (err) => {
+      setScheduleSuccess(null);
+      setScheduleError(
+        err instanceof Error ? err.message : t('adminMatches.scheduleUpdateFailed'),
+      );
     },
   });
 
@@ -257,6 +323,28 @@ export function AdminMatchesTab() {
             value={description}
             onChange={(e) => setDescription(e.target.value)}
           />
+
+          <div className="space-y-1.5">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <Input
+                label={t('adminMatches.startsAtLabel')}
+                type="datetime-local"
+                value={startsAt}
+                onChange={(e) => setStartsAt(e.target.value)}
+              />
+              <Input
+                label={t('adminMatches.endsAtLabel')}
+                type="datetime-local"
+                value={endsAt}
+                min={startsAt || undefined}
+                error={createWindowInvalid ? t('adminMatches.scheduleInvalidWindow') : undefined}
+                onChange={(e) => setEndsAt(e.target.value)}
+              />
+            </div>
+            <p className="text-[11px] leading-relaxed text-muted">
+              {t('adminMatches.scheduleHelp')}
+            </p>
+          </div>
 
           {(filtersQuery.data?.datasets ?? []).length > 0 && (
             <div>
@@ -446,7 +534,7 @@ export function AdminMatchesTab() {
             </Button>
             <Button
               variant="solid"
-              disabled={!name.trim() || createMatchMutation.isPending}
+              disabled={!name.trim() || createWindowInvalid || createMatchMutation.isPending}
               onClick={() => createMatchMutation.mutate()}
             >
               <Plus className="h-3.5 w-3.5" />
@@ -480,6 +568,10 @@ export function AdminMatchesTab() {
                       onClick={() => {
                         setSelectedMatchId(m.id);
                         setAssignError(null);
+                        setStatusError(null);
+                        setEditingSchedule(false);
+                        setScheduleError(null);
+                        setScheduleSuccess(null);
                       }}
                       className={[
                         'w-full rounded-[10px] border p-3 text-left transition-colors duration-control',
@@ -499,6 +591,24 @@ export function AdminMatchesTab() {
                           overlap: m.splitConfig.overlapCount,
                         })}
                       </p>
+                      {(m.startsAt || m.endsAt) && (
+                        <p className="mt-0.5 font-mono text-[10px] text-muted">
+                          {[
+                            m.startsAt
+                              ? t('adminMatches.scheduleStarts', {
+                                  time: formatDateTime(m.startsAt),
+                                })
+                              : null,
+                            m.endsAt
+                              ? t('adminMatches.scheduleEnds', {
+                                  time: formatDateTime(m.endsAt),
+                                })
+                              : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </p>
+                      )}
                     </button>
                   );
                 })}
@@ -561,11 +671,175 @@ export function AdminMatchesTab() {
                     }
                   >
                     <option value="draft">{tMatchStatus('draft')}</option>
+                    <option value="scheduled">{tMatchStatus('scheduled')}</option>
                     <option value="active">{tMatchStatus('active')}</option>
                     <option value="completed">{tMatchStatus('completed')}</option>
                     <option value="archived">{tMatchStatus('archived')}</option>
                   </Select>
                 </div>
+
+                {/* Match schedule window bar + inline editor */}
+                {(() => {
+                  const detailMatch = matchDetailQuery.data.match;
+                  const canEditSchedule =
+                    detailMatch.status !== 'completed' && detailMatch.status !== 'archived';
+                  const startLocked = detailMatch.status === 'active';
+                  const editStartIso = startLocked
+                    ? detailMatch.startsAt
+                    : datetimeLocalToIso(editStartsAt);
+                  const editEndIso = datetimeLocalToIso(editEndsAt);
+                  const editWindowInvalid = Boolean(
+                    editStartIso &&
+                      editEndIso &&
+                      Date.parse(editEndIso) <= Date.parse(editStartIso),
+                  );
+                  return (
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-grid px-3.5 py-2.5 text-[11px]">
+                        <div className="flex flex-wrap items-center gap-2 font-mono text-muted">
+                          <CalendarClock className="h-3.5 w-3.5 shrink-0 text-ink" />
+                          {detailMatch.startsAt || detailMatch.endsAt ? (
+                            <>
+                              {detailMatch.startsAt && (
+                                <span>
+                                  {t('adminMatches.scheduleStarts', {
+                                    time: formatDateTime(detailMatch.startsAt),
+                                  })}
+                                </span>
+                              )}
+                              {detailMatch.startsAt && detailMatch.endsAt && <span>·</span>}
+                              {detailMatch.endsAt && (
+                                <span className="text-ink">
+                                  {t('adminMatches.scheduleEnds', {
+                                    time: formatDateTime(detailMatch.endsAt),
+                                  })}
+                                </span>
+                              )}
+                            </>
+                          ) : (
+                            <span>{t('adminMatches.scheduleNone')}</span>
+                          )}
+                        </div>
+                        {canEditSchedule && !editingSchedule && (
+                          <Button
+                            variant="outline"
+                            onClick={() => {
+                              setEditStartsAt(isoToDatetimeLocal(detailMatch.startsAt));
+                              setEditEndsAt(isoToDatetimeLocal(detailMatch.endsAt));
+                              setScheduleError(null);
+                              setScheduleSuccess(null);
+                              setEditingSchedule(true);
+                            }}
+                          >
+                            {t('adminMatches.editScheduleBtn')}
+                          </Button>
+                        )}
+                      </div>
+
+                      {editingSchedule && canEditSchedule && (
+                        <div className="space-y-3 rounded-[10px] border border-ink bg-paper p-3.5">
+                          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                            <div className="space-y-1">
+                              <Input
+                                label={t('adminMatches.startsAtLabel')}
+                                type="datetime-local"
+                                value={editStartsAt}
+                                disabled={startLocked}
+                                onChange={(e) => setEditStartsAt(e.target.value)}
+                              />
+                              {!startLocked && editStartsAt && (
+                                <Button
+                                  variant="quiet"
+                                  onClick={() => setEditStartsAt('')}
+                                >
+                                  {t('adminMatches.clearTimeBtn')}
+                                </Button>
+                              )}
+                            </div>
+                            <div className="space-y-1">
+                              <Input
+                                label={t('adminMatches.endsAtLabel')}
+                                type="datetime-local"
+                                value={editEndsAt}
+                                min={editStartsAt || undefined}
+                                error={
+                                  editWindowInvalid
+                                    ? t('adminMatches.scheduleInvalidWindow')
+                                    : undefined
+                                }
+                                onChange={(e) => setEditEndsAt(e.target.value)}
+                              />
+                              {editEndsAt && (
+                                <Button
+                                  variant="quiet"
+                                  onClick={() => setEditEndsAt('')}
+                                >
+                                  {t('adminMatches.clearTimeBtn')}
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+
+                          {startLocked && (
+                            <p className="text-[11px] text-muted">
+                              {t('adminMatches.scheduleStartLockedHint')}
+                            </p>
+                          )}
+
+                          {scheduleError && (
+                            <Alert
+                              severity="important"
+                              title={t('adminMatches.scheduleUpdateFailed')}
+                            >
+                              {scheduleError}
+                            </Alert>
+                          )}
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Button
+                              variant="solid"
+                              disabled={editWindowInvalid || updateMatchScheduleMutation.isPending}
+                              onClick={() =>
+                                updateMatchScheduleMutation.mutate({
+                                  id: detailMatch.id,
+                                  startsAt: editStartIso,
+                                  endsAt: editEndIso,
+                                  lockStart: startLocked,
+                                })
+                              }
+                            >
+                              {updateMatchScheduleMutation.isPending
+                                ? t('adminMatches.savingSchedule')
+                                : t('adminMatches.saveScheduleBtn')}
+                            </Button>
+                            <Button
+                              variant="outline"
+                              disabled={updateMatchScheduleMutation.isPending}
+                              onClick={() => {
+                                setEditingSchedule(false);
+                                setScheduleError(null);
+                              }}
+                            >
+                              {t('adminMatches.cancelScheduleBtn')}
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+
+                      {scheduleSuccess && !editingSchedule && (
+                        <Alert severity="note" title={t('adminMatches.scheduleUpdated')}>
+                          {scheduleSuccess}
+                        </Alert>
+                      )}
+                    </div>
+                  );
+                })()}
+
+                {statusError && (
+                  <Alert severity="important" title={t('adminMatches.statusUpdateErrorTitle')}>
+                    {statusError}
+                  </Alert>
+                )}
 
                 {assignError && (
                   <Alert severity="important" title={t('adminMatches.assignmentBlockedTitle')}>
@@ -627,7 +901,11 @@ export function AdminMatchesTab() {
                                 })}
                                 className="nx-select max-w-full text-[11px]"
                                 value={tk.annotatorId ?? ''}
-                                disabled={assignTicketMutation.isPending || tk.status === 'aborted'}
+                                disabled={
+                                  assignTicketMutation.isPending ||
+                                  tk.status === 'aborted' ||
+                                  tk.status === 'dropped'
+                                }
                                 onChange={(e) =>
                                   assignTicketMutation.mutate({
                                     ticketId: tk.id,
@@ -659,7 +937,11 @@ export function AdminMatchesTab() {
                               })}
                               className="nx-select max-w-full text-[11px]"
                               value={tk.reviewerId ?? ''}
-                              disabled={assignTicketMutation.isPending || tk.status === 'aborted'}
+                              disabled={
+                                assignTicketMutation.isPending ||
+                                tk.status === 'aborted' ||
+                                tk.status === 'dropped'
+                              }
                               onChange={(e) =>
                                 assignTicketMutation.mutate({
                                   ticketId: tk.id,

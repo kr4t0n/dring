@@ -927,6 +927,7 @@ export interface MatchHealthRow {
   approved: number;
   rejected: number;
   aborted: number;
+  dropped: number;
   annotationsCount: number;
   overlappedPairs: number;
   rawAgreement: number | null;
@@ -1319,16 +1320,18 @@ export function computeMatchHealthSummaries(
     let approved = 0;
     let rejected = 0;
     let aborted = 0;
+    let dropped = 0;
     for (const tk of mTickets) {
       if (tk.status === 'assigned' || tk.status === 'in_progress') inProgress += 1;
       else if (tk.status === 'submitted' || tk.status === 'in_review') awaitingReview += 1;
       else if (tk.status === 'approved') approved += 1;
       else if (tk.status === 'rejected') rejected += 1;
       else if (tk.status === 'aborted') aborted += 1;
+      else if (tk.status === 'dropped') dropped += 1;
     }
 
     const totalTickets = mTickets.length;
-    const activeTickets = totalTickets - aborted;
+    const activeTickets = totalTickets - aborted - dropped;
     const completedTickets = awaitingReview + approved + rejected;
     const completionPct =
       activeTickets > 0 ? round((completedTickets / activeTickets) * 100, 1) : 0;
@@ -1351,6 +1354,7 @@ export function computeMatchHealthSummaries(
       approved,
       rejected,
       aborted,
+      dropped,
       annotationsCount: mRecs.length,
       overlappedPairs: agr.overlappedPairCount,
       rawAgreement: agr.rawAgreement,

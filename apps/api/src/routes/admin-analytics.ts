@@ -30,6 +30,7 @@ import {
   sortPairAnnotations,
   summarizePairAnnotations,
 } from '../services/analytics.js';
+import { reconcileMatchLifecycles } from '../services/match-lifecycle.js';
 import type { S3Service } from '../services/s3.js';
 import { signPreviewManifest } from './artifacts.js';
 import { loadComparisonRecords } from './benchmark.js';
@@ -58,6 +59,8 @@ export function registerAdminAnalyticsRoutes(
     if (!parsed.success) {
       return reply.code(400).send({ error: 'Invalid analytics filters' });
     }
+
+    await reconcileMatchLifecycles(db);
 
     const [records, allTickets, allMatches, allReviews] = await Promise.all([
       loadComparisonRecords(db, {
@@ -99,7 +102,7 @@ export function registerAdminAnalyticsRoutes(
     const matchSummaries = computeMatchHealthSummaries(allMatches, allTickets, records);
 
     const activeTicketIdSet = new Set(
-      allTickets.filter((t) => t.status !== 'aborted').map((t) => t.id),
+      allTickets.filter((t) => t.status !== 'aborted' && t.status !== 'dropped').map((t) => t.id),
     );
     const filteredReviews = allReviews.filter(
       (r) => activeTicketIdSet.has(r.review.ticketId) && r.review.decision !== 'aborted',

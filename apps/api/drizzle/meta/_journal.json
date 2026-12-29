@@ -50,6 +50,13 @@
       "when": 1798194805856,
       "tag": "0006_superb_inhumans",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798514298974,
+      "tag": "0007_motionless_mongoose",
+      "breakpoints": true
     }
   ]
 }

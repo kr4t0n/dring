@@ -24,7 +24,7 @@ export const MATCH_TYPES = ['model_vs_model', 'multi_model_pool', 'same_model_tr
 export const MatchTypeSchema = z.enum(MATCH_TYPES);
 export type MatchType = z.infer<typeof MatchTypeSchema>;
 
-export const MATCH_STATUSES = ['draft', 'active', 'completed', 'archived'] as const;
+export const MATCH_STATUSES = ['draft', 'scheduled', 'active', 'completed', 'archived'] as const;
 export const MatchStatusSchema = z.enum(MATCH_STATUSES);
 export type MatchStatus = z.infer<typeof MatchStatusSchema>;
 
@@ -37,6 +37,7 @@ export const TICKET_STATUSES = [
   'approved',
   'rejected',
   'aborted',
+  'dropped',
 ] as const;
 export const TicketStatusSchema = z.enum(TICKET_STATUSES);
 export type TicketStatus = z.infer<typeof TicketStatusSchema>;

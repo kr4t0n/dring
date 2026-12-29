@@ -334,6 +334,9 @@ export function AdminAnalyticsTab() {
                               {m.aborted > 0
                                 ? t('adminAnalytics.matchMetaAborted', { aborted: m.aborted })
                                 : ''}
+                              {m.dropped > 0
+                                ? t('adminAnalytics.matchMetaDropped', { dropped: m.dropped })
+                                : ''}
                             </p>
                           </TableCell>
                           <TableCell>
@@ -627,7 +630,7 @@ export function AdminAnalyticsTab() {
                         count: data.overview.totalTickets,
                       })}
                     </p>
-                    <div className="grid grid-cols-3 gap-2 text-[11px] sm:grid-cols-4 lg:grid-cols-7">
+                    <div className="grid grid-cols-2 gap-2 text-[11px] sm:grid-cols-4 lg:grid-cols-8">
                       {(
                         [
                           'open',
@@ -637,6 +640,7 @@ export function AdminAnalyticsTab() {
                           'approved',
                           'rejected',
                           'aborted',
+                          'dropped',
                         ] as const
                       ).map((status) => (
                         <div key={status} className="rounded-[8px] border border-grid px-2.5 py-2">

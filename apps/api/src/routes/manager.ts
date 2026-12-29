@@ -15,6 +15,7 @@ import {
 import { requireAnyRole } from '../plugins/auth.js';
 import { resolveManagerRefs } from '../services/manager-access.js';
 import { buildManagerOverview, computeScopedAnnotatorQuality } from '../services/manager-stats.js';
+import { reconcileMatchLifecycles } from '../services/match-lifecycle.js';
 import { loadComparisonRecords } from './benchmark.js';
 
 export function registerManagerRoutes(app: FastifyInstance, db: DbClient): void {
@@ -26,6 +27,8 @@ export function registerManagerRoutes(app: FastifyInstance, db: DbClient): void 
     if (!parsed.success) {
       return reply.code(400).send({ error: 'Invalid manager overview filters' });
     }
+
+    await reconcileMatchLifecycles(db);
 
     const isAdmin = caller.roles.includes('admin');
     // Non-admin managers are strictly scoped to their own managed annotators.

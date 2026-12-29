@@ -2,6 +2,7 @@ import {
   AssignTicketRequestSchema,
   CreateMatchRequestSchema,
   MatchStatusSchema,
+  UpdateMatchScheduleRequestSchema,
 } from '@dring/shared';
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
@@ -19,6 +20,13 @@ import {
 } from '../db/schema.js';
 import { requireAnyRole } from '../plugins/auth.js';
 import { ensureDefaultSlidesRubric } from '../services/ingest.js';
+import {
+  reconcileMatchById,
+  reconcileMatchLifecycles,
+  resolveInitialMatchStatus,
+  resolveScheduleUpdate,
+  validateMatchScheduleWindow,
+} from '../services/match-lifecycle.js';
 import {
   buildCanonicalMatchPairs,
   splitMatchPairsIntoTickets,
@@ -127,6 +135,14 @@ export function registerMatchRoutes(app: FastifyInstance, db: DbClient): void {
     }
 
     const input = parsed.data;
+    const now = new Date();
+    const startsAt = input.startsAt ? new Date(input.startsAt) : null;
+    const endsAt = input.endsAt ? new Date(input.endsAt) : null;
+    const scheduleValidation = validateMatchScheduleWindow({ startsAt, endsAt, now });
+    if (!scheduleValidation.ok) {
+      return reply.code(400).send({ error: scheduleValidation.error });
+    }
+
     const rubricTemplateId =
       input.rubricTemplateId ?? (await ensureDefaultSlidesRubric(db));
 
@@ -177,6 +193,12 @@ export function registerMatchRoutes(app: FastifyInstance, db: DbClient): void {
       });
     }
 
+    const initialStatus = resolveInitialMatchStatus({
+      generateTicketsNow: input.generateTicketsNow,
+      startsAt,
+      now,
+    });
+
     const created = await db.transaction(async (tx) => {
       const [match] = await tx
         .insert(matches)
@@ -187,7 +209,9 @@ export function registerMatchRoutes(app: FastifyInstance, db: DbClient): void {
           rubricTemplateId,
           matchType: input.matchType,
           splitConfig: input.splitConfig,
-          status: input.generateTicketsNow ? 'active' : 'draft',
+          status: initialStatus,
+          startsAt,
+          endsAt,
           createdBy: caller.isServiceToken ? null : caller.id,
         })
         .returning();
@@ -254,6 +278,8 @@ export function registerMatchRoutes(app: FastifyInstance, db: DbClient): void {
     const caller = requireAnyRole(request, reply, ['admin', 'viewer']);
     if (!caller) return;
 
+    await reconcileMatchLifecycles(db);
+
     const allMatches = await db.select().from(matches).orderBy(desc(matches.createdAt));
     const allPairs = await db
       .select({ id: matchPairs.id, matchId: matchPairs.matchId })
@@ -292,6 +318,8 @@ export function registerMatchRoutes(app: FastifyInstance, db: DbClient): void {
   app.get<{ Params: { id: string } }>('/api/admin/matches/:id', async (request, reply) => {
     const caller = requireAnyRole(request, reply, ['admin']);
     if (!caller) return;
+
+    await reconcileMatchById(db, request.params.id);
 
     const [match] = await db
       .select()
@@ -378,17 +406,107 @@ export function registerMatchRoutes(app: FastifyInstance, db: DbClient): void {
       return reply.code(400).send({ error: 'Invalid status' });
     }
 
-    const [updated] = await db
-      .update(matches)
-      .set({ status: parsed.data.status })
-      .where(eq(matches.id, request.params.id))
-      .returning();
+    await reconcileMatchById(db, request.params.id);
 
-    if (!updated) {
+    const [existing] = await db
+      .select()
+      .from(matches)
+      .where(eq(matches.id, request.params.id))
+      .limit(1);
+    if (!existing) {
       return reply.code(404).send({ error: 'Match not found' });
     }
+
+    const now = new Date();
+    const nextStatus = parsed.data.status;
+    if (nextStatus === 'scheduled' && (!existing.startsAt || existing.startsAt.getTime() <= now.getTime())) {
+      return reply.code(400).send({
+        error: 'Set a future start time before scheduling this match.',
+      });
+    }
+
+    // Launching early from scheduled/draft clears a future startsAt gate so annotators see it immediately.
+    const nextStartsAt =
+      nextStatus === 'active' && existing.startsAt && existing.startsAt.getTime() > now.getTime()
+        ? now
+        : existing.startsAt;
+
+    if (nextStartsAt && existing.endsAt && existing.endsAt.getTime() <= nextStartsAt.getTime()) {
+      return reply.code(400).send({
+        error: 'End time must be after start time.',
+      });
+    }
+
+    const [updated] = await db
+      .update(matches)
+      .set({ status: nextStatus, startsAt: nextStartsAt })
+      .where(eq(matches.id, existing.id))
+      .returning();
+
     return reply.send({ match: updated });
   });
+
+  app.patch<{ Params: { id: string } }>(
+    '/api/admin/matches/:id/schedule',
+    async (request, reply) => {
+      const caller = requireAnyRole(request, reply, ['admin']);
+      if (!caller) return;
+
+      const parsed = UpdateMatchScheduleRequestSchema.safeParse(request.body);
+      if (!parsed.success) {
+        return reply
+          .code(400)
+          .send({ error: 'Invalid match schedule', details: parsed.error.flatten() });
+      }
+
+      await reconcileMatchById(db, request.params.id);
+
+      const [existing] = await db
+        .select()
+        .from(matches)
+        .where(eq(matches.id, request.params.id))
+        .limit(1);
+      if (!existing) {
+        return reply.code(404).send({ error: 'Match not found' });
+      }
+
+      const patchStartsAt =
+        parsed.data.startsAt === undefined
+          ? undefined
+          : parsed.data.startsAt === null
+            ? null
+            : new Date(parsed.data.startsAt);
+      const patchEndsAt =
+        parsed.data.endsAt === undefined
+          ? undefined
+          : parsed.data.endsAt === null
+            ? null
+            : new Date(parsed.data.endsAt);
+
+      const resolved = resolveScheduleUpdate({
+        currentStatus: existing.status,
+        currentStartsAt: existing.startsAt,
+        currentEndsAt: existing.endsAt,
+        patchStartsAt,
+        patchEndsAt,
+      });
+      if (!resolved.ok) {
+        return reply.code(resolved.statusCode).send({ error: resolved.error });
+      }
+
+      const [updated] = await db
+        .update(matches)
+        .set({
+          startsAt: resolved.nextStartsAt,
+          endsAt: resolved.nextEndsAt,
+          status: resolved.nextStatus,
+        })
+        .where(eq(matches.id, existing.id))
+        .returning();
+
+      return reply.send({ match: updated });
+    },
+  );
 
   app.patch<{ Params: { id: string } }>('/api/admin/tickets/:id/assign', async (request, reply) => {
     const caller = requireAnyRole(request, reply, ['admin']);
@@ -399,6 +517,17 @@ export function registerMatchRoutes(app: FastifyInstance, db: DbClient): void {
       return reply.code(400).send({ error: 'Invalid assignment payload', details: parsed.error.flatten() });
     }
 
+    const [initialTicket] = await db
+      .select()
+      .from(tickets)
+      .where(eq(tickets.id, request.params.id))
+      .limit(1);
+    if (!initialTicket) {
+      return reply.code(404).send({ error: 'Ticket not found' });
+    }
+
+    await reconcileMatchById(db, initialTicket.matchId);
+
     const [ticket] = await db
       .select()
       .from(tickets)
@@ -407,9 +536,9 @@ export function registerMatchRoutes(app: FastifyInstance, db: DbClient): void {
     if (!ticket) {
       return reply.code(404).send({ error: 'Ticket not found' });
     }
-    if (ticket.status === 'aborted') {
+    if (ticket.status === 'aborted' || ticket.status === 'dropped') {
       return reply.code(409).send({
-        error: 'Ticket has been aborted and cannot be reassigned.',
+        error: `Ticket has been ${ticket.status} and cannot be reassigned.`,
       });
     }
 

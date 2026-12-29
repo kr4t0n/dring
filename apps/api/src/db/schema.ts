@@ -42,7 +42,13 @@ export const matchTypeEnum = pgEnum('match_type', [
   'multi_model_pool',
   'same_model_trials',
 ]);
-export const matchStatusEnum = pgEnum('match_status', ['draft', 'active', 'completed', 'archived']);
+export const matchStatusEnum = pgEnum('match_status', [
+  'draft',
+  'scheduled',
+  'active',
+  'completed',
+  'archived',
+]);
 export const ticketStatusEnum = pgEnum('ticket_status', [
   'open',
   'assigned',
@@ -52,6 +58,7 @@ export const ticketStatusEnum = pgEnum('ticket_status', [
   'approved',
   'rejected',
   'aborted',
+  'dropped',
 ]);
 export const displayOrderEnum = pgEnum('display_order', ['AB', 'BA']);
 export const rawOverallChoiceEnum = pgEnum('raw_overall_choice', [
@@ -292,10 +299,20 @@ export const matches = pgTable(
     matchType: matchTypeEnum('match_type').notNull().default('multi_model_pool'),
     splitConfig: jsonb('split_config').$type<SplitConfig>().notNull(),
     status: matchStatusEnum('status').notNull().default('active'),
+    startsAt: timestamp('starts_at', { withTimezone: true }),
+    endsAt: timestamp('ends_at', { withTimezone: true }),
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('matches_status_idx').on(t.status)],
+  (t) => [
+    index('matches_status_idx').on(t.status),
+    index('matches_status_starts_idx').on(t.status, t.startsAt),
+    index('matches_status_ends_idx').on(t.status, t.endsAt),
+    check(
+      'matches_valid_window',
+      sql`${t.startsAt} IS NULL OR ${t.endsAt} IS NULL OR ${t.endsAt} > ${t.startsAt}`,
+    ),
+  ],
 );
 
 export const matchPairs = pgTable(
@@ -341,6 +358,7 @@ export const tickets = pgTable(
     assignedAt: timestamp('assigned_at', { withTimezone: true }),
     submittedAt: timestamp('submitted_at', { withTimezone: true }),
     reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    droppedAt: timestamp('dropped_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

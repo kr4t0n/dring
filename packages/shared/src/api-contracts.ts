@@ -147,22 +147,56 @@ export const SplitConfigSchema = z.object({
 });
 export type SplitConfig = z.infer<typeof SplitConfigSchema>;
 
-export const CreateMatchRequestSchema = z.object({
-  name: z.string().min(1).max(160),
-  description: z.string().max(1000).default(''),
-  category: ArtifactCategorySchema.default('slides'),
-  matchType: MatchTypeSchema.default('multi_model_pool'),
-  rubricTemplateId: z.string().uuid().optional(),
-  datasets: z.array(z.string().min(1)).optional(),
-  domains: z.array(z.string().min(1)).optional(),
-  modelIds: z.array(z.string().uuid()).optional(),
-  taskIds: z.array(z.string().uuid()).optional(),
-  includeSameModelTrials: z.boolean().default(false),
-  maxPairs: z.number().int().positive().max(5000).optional(),
-  splitConfig: SplitConfigSchema.default({}),
-  generateTicketsNow: z.boolean().default(true),
-});
+const NullableIsoDatetimeSchema = z.string().datetime({ offset: true }).nullable().optional();
+
+export const CreateMatchRequestSchema = z
+  .object({
+    name: z.string().min(1).max(160),
+    description: z.string().max(1000).default(''),
+    category: ArtifactCategorySchema.default('slides'),
+    matchType: MatchTypeSchema.default('multi_model_pool'),
+    rubricTemplateId: z.string().uuid().optional(),
+    datasets: z.array(z.string().min(1)).optional(),
+    domains: z.array(z.string().min(1)).optional(),
+    modelIds: z.array(z.string().uuid()).optional(),
+    taskIds: z.array(z.string().uuid()).optional(),
+    includeSameModelTrials: z.boolean().default(false),
+    maxPairs: z.number().int().positive().max(5000).optional(),
+    splitConfig: SplitConfigSchema.default({}),
+    generateTicketsNow: z.boolean().default(true),
+    startsAt: NullableIsoDatetimeSchema,
+    endsAt: NullableIsoDatetimeSchema,
+  })
+  .superRefine((data, ctx) => {
+    if (data.startsAt && data.endsAt) {
+      if (new Date(data.endsAt).getTime() <= new Date(data.startsAt).getTime()) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'End time must be after start time.',
+          path: ['endsAt'],
+        });
+      }
+    }
+  });
 export type CreateMatchRequest = z.infer<typeof CreateMatchRequestSchema>;
+
+export const UpdateMatchScheduleRequestSchema = z
+  .object({
+    startsAt: NullableIsoDatetimeSchema,
+    endsAt: NullableIsoDatetimeSchema,
+  })
+  .superRefine((data, ctx) => {
+    if (data.startsAt && data.endsAt) {
+      if (new Date(data.endsAt).getTime() <= new Date(data.startsAt).getTime()) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'End time must be after start time.',
+          path: ['endsAt'],
+        });
+      }
+    }
+  });
+export type UpdateMatchScheduleRequest = z.infer<typeof UpdateMatchScheduleRequestSchema>;
 
 export const AssignTicketRequestSchema = z.object({
   annotatorId: z.string().uuid().nullable().optional(),

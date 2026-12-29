@@ -27,6 +27,7 @@ import {
   type WorkspaceItemDto,
 } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
+import { formatDeadlineMeta } from '../../lib/schedule';
 
 interface DraftFormState {
   rawOverallChoice: RawOverallChoice | null;
@@ -66,6 +67,7 @@ export function AnnotateWorkspacePage() {
     tRelativeScore,
     tRubricName,
     tRubricDimension,
+    formatDateTime,
   } = useI18n();
 
   const workspaceQuery = useQuery({
@@ -80,6 +82,7 @@ export function AnnotateWorkspacePage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [submitSuccess, setSubmitSuccess] = useState(false);
   const [showValidation, setShowValidation] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const itemStartTimeRef = useRef<number>(Date.now());
   const debounceTimerRef = useRef<number | null>(null);
@@ -89,8 +92,27 @@ export function AnnotateWorkspacePage() {
   const workspace = workspaceQuery.data;
   const items = workspace?.items ?? [];
   const currentItem = items[activeIndex];
+
+  const matchEndsAt = workspace?.ticket.matchEndsAt ?? null;
+  useEffect(() => {
+    if (!matchEndsAt) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 15_000);
+    return () => window.clearInterval(id);
+  }, [matchEndsAt]);
+
+  const matchEndMs = matchEndsAt ? Date.parse(matchEndsAt) : null;
+  const deadlinePassedForUnsubmitted = Boolean(
+    workspace &&
+      ['assigned', 'in_progress'].includes(workspace.ticket.status) &&
+      matchEndMs !== null &&
+      !Number.isNaN(matchEndMs) &&
+      nowMs >= matchEndMs,
+  );
   const isEditable = Boolean(
-    workspace && ['assigned', 'in_progress', 'rejected'].includes(workspace.ticket.status),
+    workspace &&
+      ['assigned', 'in_progress', 'rejected'].includes(workspace.ticket.status) &&
+      !deadlinePassedForUnsubmitted,
   );
 
   // Hydrate local drafts once workspace loads
@@ -149,6 +171,10 @@ export function AnnotateWorkspacePage() {
     onError: (err) => {
       setSaveState('error');
       setErrorMessage(err instanceof ApiError ? err.message : t('workspace.autosaveError'));
+      if (err instanceof ApiError && err.status === 409) {
+        void queryClient.invalidateQueries({ queryKey: ['ticket', 'workspace', ticketId] });
+        void queryClient.invalidateQueries({ queryKey: ['tickets', 'annotate'] });
+      }
     },
   });
 
@@ -196,6 +222,10 @@ export function AnnotateWorkspacePage() {
     },
     onError: (err) => {
       setErrorMessage(err instanceof ApiError ? err.message : t('workspace.submitError'));
+      if (err instanceof ApiError && err.status === 409) {
+        void queryClient.invalidateQueries({ queryKey: ['ticket', 'workspace', ticketId] });
+        void queryClient.invalidateQueries({ queryKey: ['tickets', 'annotate'] });
+      }
     },
   });
 
@@ -332,7 +362,8 @@ export function AnnotateWorkspacePage() {
                   ? 'done'
                   : workspace.ticket.status === 'rejected'
                     ? 'failed'
-                    : workspace.ticket.status === 'aborted'
+                    : workspace.ticket.status === 'aborted' ||
+                        workspace.ticket.status === 'dropped'
                       ? 'idle'
                       : 'working'
               }
@@ -343,6 +374,42 @@ export function AnnotateWorkspacePage() {
           <h1 className="text-[22px] font-extrabold tracking-[-0.02em] text-ink">
             {workspace.ticket.matchName}
           </h1>
+          {(() => {
+            if (!workspace.ticket.matchEndsAt) return null;
+            if (
+              workspace.ticket.status === 'approved' ||
+              workspace.ticket.status === 'aborted' ||
+              workspace.ticket.status === 'dropped'
+            ) {
+              return null;
+            }
+            const deadline = formatDeadlineMeta(
+              workspace.ticket.matchEndsAt,
+              nowMs,
+              t,
+              formatDateTime,
+            );
+            if (!deadline) return null;
+            if (workspace.ticket.status === 'rejected' && deadline.expired) {
+              return (
+                <p className="font-mono text-[11px] text-muted">
+                  {t('workspace.revisionAfterDeadlineNotice', {
+                    time: formatDateTime(workspace.ticket.matchEndsAt),
+                  })}
+                </p>
+              );
+            }
+            return (
+              <p
+                className={[
+                  'font-mono text-[11px]',
+                  deadline.expired ? 'font-semibold text-ink' : 'text-muted',
+                ].join(' ')}
+              >
+                {deadline.label}
+              </p>
+            );
+          })()}
         </div>
 
         <div className="flex flex-wrap items-center gap-4">
@@ -410,6 +477,18 @@ export function AnnotateWorkspacePage() {
       {workspace.ticket.status === 'aborted' && (
         <Alert severity="note" title={t('workspace.abortedTitle')}>
           {workspace.latestReview?.summaryComment || t('workspace.abortedBody')}
+        </Alert>
+      )}
+
+      {workspace.ticket.status === 'dropped' && (
+        <Alert severity="note" title={t('workspace.droppedTitle')}>
+          {t('workspace.droppedBody')}
+        </Alert>
+      )}
+
+      {deadlinePassedForUnsubmitted && (
+        <Alert severity="important" title={t('workspace.deadlinePassedTitle')}>
+          {t('workspace.deadlinePassedBody')}
         </Alert>
       )}
 

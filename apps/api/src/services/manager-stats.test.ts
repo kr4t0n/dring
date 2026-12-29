@@ -209,6 +209,57 @@ describe('buildManagerOverview', () => {
     expect(result.tickets[0]!.id).toBe('tk-5');
     expect(result.tickets[0]!.canSubmitReview).toBe(true);
     expect(result.tickets.find((t) => t.id === 'tk-1')!.canSubmitReview).toBe(false);
+    expect(result.summary.ticketCounts.dropped).toBe(0);
+  });
+
+  it('tracks dropped tickets separately without counting them as consumed, draft, or reviewable', () => {
+    const now = new Date('2026-12-29T12:00:00Z');
+    const result = buildManagerOverview({
+      caller: manager,
+      annotators: [
+        {
+          id: 'ann-1',
+          name: 'Alice',
+          email: 'alice@example.com',
+          background: 'Tech',
+          inviteLabel: null,
+          managers: [{ id: 'mgr-1', name: 'Hebin' }],
+          isActive: true,
+        },
+      ],
+      tickets: [
+        {
+          id: 'tk-dropped',
+          matchId: 'm-1',
+          matchName: 'Expired Wave',
+          sequenceNumber: 1,
+          status: 'dropped',
+          revision: 1,
+          annotatorId: 'ann-1',
+          reviewerId: null,
+          reviewerName: null,
+          assignedAt: now,
+          submittedAt: null,
+          reviewedAt: null,
+        },
+      ],
+      itemCountsByTicket: new Map([['tk-dropped', 5]]),
+      annotations: [
+        {
+          ticketId: 'tk-dropped',
+          revision: 1,
+          rawOverallChoice: 'left',
+          timeSpentMs: 12_000,
+          isDraft: true,
+        },
+      ],
+    });
+
+    expect(result.summary.ticketCounts.dropped).toBe(1);
+    expect(result.summary.questionsConsumed).toBe(0);
+    expect(result.summary.questionsDraft).toBe(0);
+    expect(result.summary.approvalRate).toBeNull();
+    expect(result.tickets[0]!.canSubmitReview).toBe(false);
   });
 });
 

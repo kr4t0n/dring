@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Alert } from '../../components/nodex/alert/component';
 import { Badge } from '../../components/nodex/badge/component';
@@ -11,6 +11,7 @@ import { Rule } from '../../components/nodex/rule/component';
 import { Status } from '../../components/nodex/status/component';
 import { ApiError, apiRequest, type AnnotateQueueTicketDto } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
+import { formatDeadlineMeta } from '../../lib/schedule';
 
 function statusState(
   status: AnnotateQueueTicketDto['status'],
@@ -26,8 +27,14 @@ function statusState(
 export function AnnotateQueuePage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { t, tTicketStatus, tCategory } = useI18n();
+  const { t, tTicketStatus, tCategory, formatDateTime } = useI18n();
   const [claimError, setClaimError] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const queueQuery = useQuery({
     queryKey: ['tickets', 'annotate'],
@@ -53,7 +60,9 @@ export function AnnotateQueuePage() {
     (tk) => tk.isMine && ['assigned', 'in_progress'].includes(tk.status),
   );
   const submittedOrDone = tickets.filter(
-    (tk) => tk.isMine && ['submitted', 'in_review', 'approved', 'aborted'].includes(tk.status),
+    (tk) =>
+      tk.isMine &&
+      ['submitted', 'in_review', 'approved', 'aborted', 'dropped'].includes(tk.status),
   );
   const openPool = tickets.filter((tk) => !tk.isMine && tk.status === 'open');
 
@@ -94,45 +103,49 @@ export function AnnotateQueuePage() {
                 <Badge variant="solid">{rejected.length}</Badge>
               </div>
               <div className="grid grid-cols-1 gap-grid-gap md:grid-cols-2">
-                {rejected.map((ticket) => (
-                  <Card key={ticket.id}>
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <CardTitle>
-                          {t('common.ticketNumber', { num: ticket.sequenceNumber })} ·{' '}
-                          {ticket.matchName}
-                        </CardTitle>
-                        <CardSubtitle>
-                          {t('annotate.revisionReturned', { rev: ticket.revision })}
-                        </CardSubtitle>
+                {rejected.map((ticket) => {
+                  const deadline = formatDeadlineMeta(ticket.endsAt, nowMs, t, formatDateTime);
+                  return (
+                    <Card key={ticket.id}>
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <CardTitle>
+                            {t('common.ticketNumber', { num: ticket.sequenceNumber })} ·{' '}
+                            {ticket.matchName}
+                          </CardTitle>
+                          <CardSubtitle>
+                            {t('annotate.revisionReturned', { rev: ticket.revision })}
+                            {deadline ? ` · ${deadline.label}` : ''}
+                          </CardSubtitle>
+                        </div>
+                        <Status state="failed">{tTicketStatus('rejected')}</Status>
                       </div>
-                      <Status state="failed">{tTicketStatus('rejected')}</Status>
-                    </div>
-                    <CardBody className="space-y-3">
-                      {ticket.latestReviewSummary && (
-                        <Alert
-                          severity="important"
-                          title={t('annotate.reviewerFeedbackTitle', {
-                            count: ticket.latestReviewSummary.flaggedCount,
-                          })}
-                        >
-                          {ticket.latestReviewSummary.summaryComment}
-                        </Alert>
-                      )}
-                      <Progress
-                        label={t('annotate.itemsLabeled')}
-                        value={ticket.completedItems}
-                        max={Math.max(1, ticket.totalItems)}
-                        valueLabel={`${ticket.completedItems} / ${ticket.totalItems}`}
-                      />
-                      <div className="pt-1">
-                        <Button onClick={() => navigate(`/annotate/${ticket.id}`)}>
-                          {t('annotate.reviseTicket')}
-                        </Button>
-                      </div>
-                    </CardBody>
-                  </Card>
-                ))}
+                      <CardBody className="space-y-3">
+                        {ticket.latestReviewSummary && (
+                          <Alert
+                            severity="important"
+                            title={t('annotate.reviewerFeedbackTitle', {
+                              count: ticket.latestReviewSummary.flaggedCount,
+                            })}
+                          >
+                            {ticket.latestReviewSummary.summaryComment}
+                          </Alert>
+                        )}
+                        <Progress
+                          label={t('annotate.itemsLabeled')}
+                          value={ticket.completedItems}
+                          max={Math.max(1, ticket.totalItems)}
+                          valueLabel={`${ticket.completedItems} / ${ticket.totalItems}`}
+                        />
+                        <div className="pt-1">
+                          <Button onClick={() => navigate(`/annotate/${ticket.id}`)}>
+                            {t('annotate.reviseTicket')}
+                          </Button>
+                        </div>
+                      </CardBody>
+                    </Card>
+                  );
+                })}
               </div>
             </section>
           )}
@@ -146,39 +159,52 @@ export function AnnotateQueuePage() {
                 <Badge variant="outline">{activeMine.length}</Badge>
               </div>
               <div className="grid grid-cols-1 gap-grid-gap md:grid-cols-2">
-                {activeMine.map((ticket) => (
-                  <Card key={ticket.id}>
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <CardTitle>
-                          {t('common.ticketNumber', { num: ticket.sequenceNumber })} ·{' '}
-                          {ticket.matchName}
-                        </CardTitle>
-                        <CardSubtitle>
-                          {tCategory(ticket.category)} · {t('common.rev', { rev: ticket.revision })}
-                        </CardSubtitle>
+                {activeMine.map((ticket) => {
+                  const deadline = formatDeadlineMeta(ticket.endsAt, nowMs, t, formatDateTime);
+                  return (
+                    <Card key={ticket.id}>
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <CardTitle>
+                            {t('common.ticketNumber', { num: ticket.sequenceNumber })} ·{' '}
+                            {ticket.matchName}
+                          </CardTitle>
+                          <CardSubtitle>
+                            {tCategory(ticket.category)} · {t('common.rev', { rev: ticket.revision })}
+                          </CardSubtitle>
+                        </div>
+                        <Status state={statusState(ticket.status)}>
+                          {tTicketStatus(ticket.status)}
+                        </Status>
                       </div>
-                      <Status state={statusState(ticket.status)}>
-                        {tTicketStatus(ticket.status)}
-                      </Status>
-                    </div>
-                    <CardBody className="space-y-4">
-                      <Progress
-                        label={t('annotate.completion')}
-                        value={ticket.completedItems}
-                        max={Math.max(1, ticket.totalItems)}
-                        valueLabel={`${ticket.completedItems} / ${ticket.totalItems}`}
-                      />
-                      <div>
-                        <Button onClick={() => navigate(`/annotate/${ticket.id}`)}>
-                          {ticket.completedItems > 0
-                            ? t('annotate.continueLabeling')
-                            : t('annotate.startLabeling')}
-                        </Button>
-                      </div>
-                    </CardBody>
-                  </Card>
-                ))}
+                      <CardBody className="space-y-4">
+                        {deadline && (
+                          <p
+                            className={[
+                              'font-mono text-[10.5px]',
+                              deadline.expired ? 'font-semibold text-ink' : 'text-muted',
+                            ].join(' ')}
+                          >
+                            {deadline.label}
+                          </p>
+                        )}
+                        <Progress
+                          label={t('annotate.completion')}
+                          value={ticket.completedItems}
+                          max={Math.max(1, ticket.totalItems)}
+                          valueLabel={`${ticket.completedItems} / ${ticket.totalItems}`}
+                        />
+                        <div>
+                          <Button onClick={() => navigate(`/annotate/${ticket.id}`)}>
+                            {ticket.completedItems > 0
+                              ? t('annotate.continueLabeling')
+                              : t('annotate.startLabeling')}
+                          </Button>
+                        </div>
+                      </CardBody>
+                    </Card>
+                  );
+                })}
               </div>
             </section>
           )}
@@ -193,27 +219,33 @@ export function AnnotateQueuePage() {
                 <Badge variant="dashed">{openPool.length}</Badge>
               </div>
               <div className="grid grid-cols-1 gap-grid-gap md:grid-cols-2 lg:grid-cols-3">
-                {openPool.map((ticket) => (
-                  <Card key={ticket.id}>
-                    <CardTitle>{t('common.ticketNumber', { num: ticket.sequenceNumber })}</CardTitle>
-                    <CardSubtitle>{ticket.matchName}</CardSubtitle>
-                    <CardBody className="space-y-3">
-                      <CardCaption>
-                        {t('annotate.blindPairsMeta', {
-                          count: ticket.totalItems,
-                          category: tCategory(ticket.category),
-                        })}
-                      </CardCaption>
-                      <Button
-                        variant="outline"
-                        disabled={claimMutation.isPending}
-                        onClick={() => claimMutation.mutate(ticket.id)}
-                      >
-                        {t('annotate.claimTicket')}
-                      </Button>
-                    </CardBody>
-                  </Card>
-                ))}
+                {openPool.map((ticket) => {
+                  const deadline = formatDeadlineMeta(ticket.endsAt, nowMs, t, formatDateTime);
+                  return (
+                    <Card key={ticket.id}>
+                      <CardTitle>
+                        {t('common.ticketNumber', { num: ticket.sequenceNumber })}
+                      </CardTitle>
+                      <CardSubtitle>{ticket.matchName}</CardSubtitle>
+                      <CardBody className="space-y-3">
+                        <CardCaption>
+                          {t('annotate.blindPairsMeta', {
+                            count: ticket.totalItems,
+                            category: tCategory(ticket.category),
+                          })}
+                          {deadline ? ` · ${deadline.label}` : ''}
+                        </CardCaption>
+                        <Button
+                          variant="outline"
+                          disabled={claimMutation.isPending}
+                          onClick={() => claimMutation.mutate(ticket.id)}
+                        >
+                          {t('annotate.claimTicket')}
+                        </Button>
+                      </CardBody>
+                    </Card>
+                  );
+                })}
               </div>
             </section>
           )}
@@ -241,7 +273,14 @@ export function AnnotateQueuePage() {
                         {tTicketStatus(ticket.status)}
                       </Status>
                     </div>
-                    <CardBody>
+                    <CardBody className="space-y-2">
+                      {ticket.status === 'dropped' && (ticket.droppedAt || ticket.endsAt) && (
+                        <CardCaption>
+                          {t('annotate.endedMeta', {
+                            time: formatDateTime((ticket.droppedAt ?? ticket.endsAt) as string),
+                          })}
+                        </CardCaption>
+                      )}
                       <Button variant="quiet" onClick={() => navigate(`/annotate/${ticket.id}`)}>
                         {t('annotate.inspectSubmission')}
                       </Button>

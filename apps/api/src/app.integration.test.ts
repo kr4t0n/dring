@@ -1868,9 +1868,9 @@ describe.skipIf(!SHOULD_RUN)('dring end-to-end API integration (Postgres + RustF
           rawOverallChoice: 'left',
           rawDimensionScores: {
             visual_aesthetics: -1,
-            layout_composition: -1,
-            clarity_readability: -1,
-            prompt_adherence: -1,
+            layout_hierarchy: -1,
+            content_fidelity: -1,
+            coherence_flow: -1,
           },
           note: 'On-time submission.',
           timeSpentMs: 12_000,

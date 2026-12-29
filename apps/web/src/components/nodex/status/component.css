@@ -52,6 +52,12 @@
     );
   }
 
+  /* Inside tables, give narrower 7px marks the same 14px horizontal slot as the
+   working mark so every row's status glyph center and label left-edge align. */
+  .nx-table .nx-status:not(.nx-status--working) .nx-status__mark {
+    margin-inline: 3.5px;
+  }
+
   .nx-status--done .nx-status__mark {
     background: var(--nx-ink);
   }

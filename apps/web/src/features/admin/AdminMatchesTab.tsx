@@ -1,7 +1,7 @@
-import type { ConsistencyCheckScope, MatchStatus, MatchType } from '@dring/shared';
+import type { ConsistencyCheckScope, MatchStatus, MatchType, TicketStatus } from '@dring/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarClock, Plus, RefreshCw } from 'lucide-react';
-import { useState } from 'react';
+import { CalendarClock, ChevronDown, Plus, RefreshCw } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { Alert } from '../../components/nodex/alert/component';
 import { Badge } from '../../components/nodex/badge/component';
 import { Button } from '../../components/nodex/button/component';
@@ -32,6 +32,20 @@ import {
 import { useI18n } from '../../lib/i18n';
 import { datetimeLocalToIso, isoToDatetimeLocal } from '../../lib/schedule';
 
+const TICKETS_PAGE_SIZE = 20;
+
+const TICKET_STATUS_FILTER_ORDER: ReadonlyArray<TicketStatus> = [
+  'open',
+  'assigned',
+  'in_progress',
+  'submitted',
+  'in_review',
+  'approved',
+  'rejected',
+  'aborted',
+  'dropped',
+];
+
 function ticketStatusState(status: string): 'idle' | 'working' | 'done' | 'failed' {
   if (status === 'approved') return 'done';
   if (status === 'rejected') return 'failed';
@@ -46,6 +60,19 @@ function formatUserOption(name: string, background: string): string {
   if (!trimmed) return name;
   const preview = trimmed.length > 44 ? `${trimmed.slice(0, 44).trimEnd()}…` : trimmed;
   return `${name} — ${preview}`;
+}
+
+function formatUserTitle(
+  user: { name: string; background: string } | null,
+  fallback: string,
+): string {
+  if (!user) return fallback;
+  const trimmed = user.background.trim();
+  return trimmed ? `${user.name} — ${trimmed}` : user.name;
+}
+
+function formatDomainLabel(domain: string): string {
+  return domain.replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
 }
 
 export function AdminMatchesTab() {
@@ -81,6 +108,9 @@ export function AdminMatchesTab() {
   const [editEndsAt, setEditEndsAt] = useState('');
   const [scheduleError, setScheduleError] = useState<string | null>(null);
   const [scheduleSuccess, setScheduleSuccess] = useState<string | null>(null);
+  const [ticketStatusFilter, setTicketStatusFilter] = useState<'all' | TicketStatus>('all');
+  const [ticketSearch, setTicketSearch] = useState('');
+  const [ticketPage, setTicketPage] = useState(1);
 
   const filtersQuery = useQuery({
     queryKey: ['artifact-filters'],
@@ -182,6 +212,9 @@ export function AdminMatchesTab() {
       setScheduleError(null);
       setScheduleSuccess(null);
       setStatusError(null);
+      setTicketStatusFilter('all');
+      setTicketSearch('');
+      setTicketPage(1);
       void queryClient.invalidateQueries({ queryKey: ['matches-list'] });
     },
     onError: (err) => {
@@ -275,6 +308,45 @@ export function AdminMatchesTab() {
   const reviewers = (usersQuery.data?.users ?? []).filter(
     (u) => u.isActive && u.roles.includes('reviewer'),
   );
+
+  const matchTickets = useMemo(
+    () => matchDetailQuery.data?.tickets ?? [],
+    [matchDetailQuery.data?.tickets],
+  );
+
+  const ticketsMatchingSearch = useMemo(() => {
+    const q = ticketSearch.trim().toLowerCase();
+    if (!q) return matchTickets;
+    return matchTickets.filter((tk) => {
+      if (`#${tk.sequenceNumber}`.includes(q) || String(tk.sequenceNumber).includes(q)) return true;
+      if (tk.domains.some((d) => d.toLowerCase().includes(q))) return true;
+      if (tk.annotator?.name.toLowerCase().includes(q)) return true;
+      if (tk.annotator?.background.toLowerCase().includes(q)) return true;
+      if (tk.reviewer?.name.toLowerCase().includes(q)) return true;
+      if (tk.reviewer?.background.toLowerCase().includes(q)) return true;
+      return false;
+    });
+  }, [matchTickets, ticketSearch]);
+
+  const ticketStatusCounts = useMemo(() => {
+    const counts: Partial<Record<TicketStatus, number>> = {};
+    for (const tk of ticketsMatchingSearch) {
+      counts[tk.status] = (counts[tk.status] ?? 0) + 1;
+    }
+    return counts;
+  }, [ticketsMatchingSearch]);
+
+  const filteredTickets = useMemo(() => {
+    if (ticketStatusFilter === 'all') return ticketsMatchingSearch;
+    return ticketsMatchingSearch.filter((tk) => tk.status === ticketStatusFilter);
+  }, [ticketsMatchingSearch, ticketStatusFilter]);
+
+  const ticketTotalPages = Math.max(1, Math.ceil(filteredTickets.length / TICKETS_PAGE_SIZE));
+  const safeTicketPage = Math.min(ticketPage, ticketTotalPages);
+  const pagedTickets = useMemo(() => {
+    const start = (safeTicketPage - 1) * TICKETS_PAGE_SIZE;
+    return filteredTickets.slice(start, start + TICKETS_PAGE_SIZE);
+  }, [filteredTickets, safeTicketPage]);
 
   function toggleValue(list: string[], value: string, setter: (next: string[]) => void) {
     if (list.includes(value)) setter(list.filter((v) => v !== value));
@@ -548,7 +620,7 @@ export function AdminMatchesTab() {
 
       <Rule />
 
-      <section className="grid grid-cols-1 gap-grid-gap xl:grid-cols-12">
+      <section className="grid grid-cols-1 items-start gap-grid-gap xl:grid-cols-12">
         <Card className="xl:col-span-4">
           <CardTitle>{t('adminMatches.evaluationMatchesTitle')}</CardTitle>
           <CardBody className="mt-4">
@@ -572,6 +644,9 @@ export function AdminMatchesTab() {
                         setEditingSchedule(false);
                         setScheduleError(null);
                         setScheduleSuccess(null);
+                        setTicketStatusFilter('all');
+                        setTicketSearch('');
+                        setTicketPage(1);
                       }}
                       className={[
                         'w-full rounded-[10px] border p-3 text-left transition-colors duration-control',
@@ -847,121 +922,259 @@ export function AdminMatchesTab() {
                   </Alert>
                 )}
 
-                <div className="overflow-x-auto">
-                  <Table className="min-w-[780px] table-fixed">
-                    <colgroup>
-                      <col className="w-[18%]" />
-                      <col className="w-[13%]" />
-                      <col className="w-[15%]" />
-                      <col className="w-[28%]" />
-                      <col className="w-[26%]" />
-                    </colgroup>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>{t('adminMatches.colTicket')}</TableHead>
-                        <TableHead>{t('adminMatches.colStatus')}</TableHead>
-                        <TableHead numeric>{t('adminMatches.colItemsStats')}</TableHead>
-                        <TableHead className="pl-5">{t('adminMatches.colAnnotator')}</TableHead>
-                        <TableHead>{t('adminMatches.colReviewer')}</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {matchDetailQuery.data.tickets.map((tk) => (
-                        <TableRow key={tk.id}>
-                          <TableCell>
-                            <div className="min-w-0 space-y-1">
-                              <span className="whitespace-nowrap font-mono font-bold text-ink">
-                                #{tk.sequenceNumber} (r{tk.revision})
-                              </span>
-                              {tk.domains.length > 0 && (
-                                <div className="flex flex-wrap gap-1">
-                                  {tk.domains.map((domain) => (
-                                    <Badge key={domain} variant="outline">
-                                      {domain}
-                                    </Badge>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          </TableCell>
-                          <TableCell className="whitespace-nowrap">
-                            <Status state={ticketStatusState(tk.status)}>
-                              {tTicketStatus(tk.status)}
-                            </Status>
-                          </TableCell>
-                          <TableCell numeric quiet className="whitespace-nowrap">
-                            {tk.itemStats.total} ({tk.itemStats.ab}/{tk.itemStats.ba}/
-                            {tk.itemStats.checks})
-                          </TableCell>
-                          <TableCell className="pl-5">
-                            <div className="min-w-0 space-y-1">
-                              <select
-                                aria-label={t('adminMatches.assignAnnotatorAria', {
-                                  num: tk.sequenceNumber,
-                                })}
-                                className="nx-select max-w-full text-[11px]"
-                                value={tk.annotatorId ?? ''}
-                                disabled={
-                                  assignTicketMutation.isPending ||
-                                  tk.status === 'aborted' ||
-                                  tk.status === 'dropped'
-                                }
-                                onChange={(e) =>
-                                  assignTicketMutation.mutate({
-                                    ticketId: tk.id,
-                                    annotatorId: e.target.value || null,
-                                  })
-                                }
-                              >
-                                <option value="">{t('adminMatches.unassignedOpen')}</option>
-                                {annotators.map((a) => (
-                                  <option key={a.id} value={a.id}>
-                                    {formatUserOption(a.name, a.background)}
-                                  </option>
-                                ))}
-                              </select>
-                              {tk.annotator?.background && (
-                                <p
-                                  className="truncate text-[10.5px] leading-snug text-muted"
-                                  title={tk.annotator.background}
-                                >
-                                  {tk.annotator.background}
-                                </p>
-                              )}
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <select
-                              aria-label={t('adminMatches.assignReviewerAria', {
-                                num: tk.sequenceNumber,
-                              })}
-                              className="nx-select max-w-full text-[11px]"
-                              value={tk.reviewerId ?? ''}
-                              disabled={
-                                assignTicketMutation.isPending ||
-                                tk.status === 'aborted' ||
-                                tk.status === 'dropped'
-                              }
-                              onChange={(e) =>
-                                assignTicketMutation.mutate({
-                                  ticketId: tk.id,
-                                  reviewerId: e.target.value || null,
-                                })
-                              }
-                            >
-                              <option value="">{t('adminMatches.anyReviewer')}</option>
-                              {reviewers.map((r) => (
-                                <option key={r.id} value={r.id}>
-                                  {formatUserOption(r.name, r.background)}
-                                </option>
-                              ))}
-                            </select>
-                          </TableCell>
-                        </TableRow>
+                {/* Ticket filter & search toolbar */}
+                {matchTickets.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTicketStatusFilter('all');
+                          setTicketPage(1);
+                        }}
+                        className={[
+                          'rounded-pill border px-2.5 py-1 text-[10.5px] font-semibold transition-colors duration-control',
+                          ticketStatusFilter === 'all'
+                            ? 'border-ink bg-ink text-paper'
+                            : 'border-grid bg-paper text-muted hover:border-ink hover:text-ink',
+                        ].join(' ')}
+                      >
+                        {t('adminMatches.ticketFilterAll', {
+                          count: ticketsMatchingSearch.length,
+                        })}
+                      </button>
+                      {TICKET_STATUS_FILTER_ORDER.filter(
+                        (st) => (ticketStatusCounts[st] ?? 0) > 0 || ticketStatusFilter === st,
+                      ).map((st) => (
+                        <button
+                          key={st}
+                          type="button"
+                          onClick={() => {
+                            setTicketStatusFilter(st);
+                            setTicketPage(1);
+                          }}
+                          className={[
+                            'rounded-pill border px-2.5 py-1 text-[10.5px] font-semibold transition-colors duration-control',
+                            ticketStatusFilter === st
+                              ? 'border-ink bg-ink text-paper'
+                              : 'border-grid bg-paper text-muted hover:border-ink hover:text-ink',
+                          ].join(' ')}
+                        >
+                          {tTicketStatus(st)} ({ticketStatusCounts[st] ?? 0})
+                        </button>
                       ))}
-                    </TableBody>
-                  </Table>
-                </div>
+                    </div>
+
+                    <div className="w-56">
+                      <Input
+                        aria-label={t('adminMatches.ticketSearchPlaceholder')}
+                        placeholder={t('adminMatches.ticketSearchPlaceholder')}
+                        value={ticketSearch}
+                        onChange={(e) => {
+                          setTicketSearch(e.target.value);
+                          setTicketPage(1);
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {filteredTickets.length === 0 ? (
+                  <p className="py-4 text-[12px] text-muted">
+                    {t('adminMatches.noTicketsMatchFilter')}
+                  </p>
+                ) : (
+                  <>
+                    <div className="overflow-x-auto">
+                      <Table className="min-w-[740px] table-fixed">
+                        <colgroup>
+                          <col className="w-[30%]" />
+                          <col className="w-[11%]" />
+                          <col className="w-[9%]" />
+                          <col className="w-[25%]" />
+                          <col className="w-[25%]" />
+                        </colgroup>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead>{t('adminMatches.colTicket')}</TableHead>
+                            <TableHead>{t('adminMatches.colStatus')}</TableHead>
+                            <TableHead
+                              numeric
+                              className="pr-6"
+                              title={t('adminMatches.colItemsStats')}
+                            >
+                              {t('adminMatches.colItems')}
+                            </TableHead>
+                            <TableHead className="pr-3">{t('adminMatches.colAnnotator')}</TableHead>
+                            <TableHead>{t('adminMatches.colReviewer')}</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {pagedTickets.map((tk) => {
+                            const formattedDomains = tk.domains.map(formatDomainLabel).join(' · ');
+                            const isTerminal =
+                              tk.status === 'aborted' || tk.status === 'dropped';
+                            const annotatorTitle = formatUserTitle(
+                              tk.annotator,
+                              t('adminMatches.unassignedOpen'),
+                            );
+                            const reviewerTitle = formatUserTitle(
+                              tk.reviewer,
+                              t('adminMatches.anyReviewer'),
+                            );
+                            const breakdownTitle = t('adminMatches.itemsBreakdownTitle', {
+                              ab: tk.itemStats.ab,
+                              ba: tk.itemStats.ba,
+                              checks: tk.itemStats.checks,
+                            });
+                            return (
+                              <TableRow key={tk.id}>
+                                <TableCell className="pr-3">
+                                  <div className="min-w-0">
+                                    <div className="flex items-baseline gap-1.5">
+                                      <span className="whitespace-nowrap font-mono text-[12px] font-bold text-ink">
+                                        #{tk.sequenceNumber}
+                                      </span>
+                                      <span className="whitespace-nowrap font-mono text-[10px] text-muted">
+                                        r{tk.revision}
+                                      </span>
+                                    </div>
+                                    {formattedDomains && (
+                                      <p
+                                        className="mt-0.5 truncate text-[10.5px] leading-snug text-muted"
+                                        title={formattedDomains}
+                                      >
+                                        {formattedDomains}
+                                      </p>
+                                    )}
+                                  </div>
+                                </TableCell>
+                                <TableCell className="whitespace-nowrap pr-3">
+                                  <Status state={ticketStatusState(tk.status)}>
+                                    {tTicketStatus(tk.status)}
+                                  </Status>
+                                </TableCell>
+                                <TableCell numeric className="whitespace-nowrap pr-6">
+                                  <span
+                                    className="block font-mono text-[12px] font-semibold leading-tight text-ink"
+                                    title={breakdownTitle}
+                                  >
+                                    {tk.itemStats.total}
+                                  </span>
+                                  <span
+                                    className="mt-0.5 block font-mono text-[10px] leading-snug text-muted"
+                                    title={breakdownTitle}
+                                  >
+                                    {tk.itemStats.ab}/{tk.itemStats.ba}/{tk.itemStats.checks}
+                                  </span>
+                                </TableCell>
+                                <TableCell className="pr-3">
+                                  <div className="relative min-w-0">
+                                    <select
+                                      aria-label={t('adminMatches.assignAnnotatorAria', {
+                                        num: tk.sequenceNumber,
+                                      })}
+                                      title={annotatorTitle}
+                                      className="w-full min-w-0 cursor-pointer appearance-none truncate rounded-pill border border-grid bg-paper py-1.5 pl-3 pr-7 text-[11px] leading-[1.35] text-ink transition-colors duration-control hover:border-muted focus:border-ink focus:outline-none focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:opacity-45"
+                                      value={tk.annotatorId ?? ''}
+                                      disabled={assignTicketMutation.isPending || isTerminal}
+                                      onChange={(e) =>
+                                        assignTicketMutation.mutate({
+                                          ticketId: tk.id,
+                                          annotatorId: e.target.value || null,
+                                        })
+                                      }
+                                    >
+                                      <option value="">{t('adminMatches.unassignedOpen')}</option>
+                                      {annotators.map((a) => (
+                                        <option key={a.id} value={a.id}>
+                                          {formatUserOption(a.name, a.background)}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <ChevronDown
+                                      aria-hidden="true"
+                                      className="pointer-events-none absolute right-2.5 top-1/2 h-3 w-3 -translate-y-1/2 text-muted"
+                                    />
+                                  </div>
+                                </TableCell>
+                                <TableCell>
+                                  <div className="relative min-w-0">
+                                    <select
+                                      aria-label={t('adminMatches.assignReviewerAria', {
+                                        num: tk.sequenceNumber,
+                                      })}
+                                      title={reviewerTitle}
+                                      className="w-full min-w-0 cursor-pointer appearance-none truncate rounded-pill border border-grid bg-paper py-1.5 pl-3 pr-7 text-[11px] leading-[1.35] text-ink transition-colors duration-control hover:border-muted focus:border-ink focus:outline-none focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:opacity-45"
+                                      value={tk.reviewerId ?? ''}
+                                      disabled={assignTicketMutation.isPending || isTerminal}
+                                      onChange={(e) =>
+                                        assignTicketMutation.mutate({
+                                          ticketId: tk.id,
+                                          reviewerId: e.target.value || null,
+                                        })
+                                      }
+                                    >
+                                      <option value="">{t('adminMatches.anyReviewer')}</option>
+                                      {reviewers.map((r) => (
+                                        <option key={r.id} value={r.id}>
+                                          {formatUserOption(r.name, r.background)}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <ChevronDown
+                                      aria-hidden="true"
+                                      className="pointer-events-none absolute right-2.5 top-1/2 h-3 w-3 -translate-y-1/2 text-muted"
+                                    />
+                                  </div>
+                                </TableCell>
+                              </TableRow>
+                            );
+                          })}
+                        </TableBody>
+                      </Table>
+                    </div>
+
+                    {filteredTickets.length > TICKETS_PAGE_SIZE && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-grid pt-3 text-[11px] text-muted">
+                        <span className="font-mono">
+                          {t('adminMatches.paginationRange', {
+                            start: (safeTicketPage - 1) * TICKETS_PAGE_SIZE + 1,
+                            end: Math.min(
+                              safeTicketPage * TICKETS_PAGE_SIZE,
+                              filteredTickets.length,
+                            ),
+                            total: filteredTickets.length,
+                          })}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <Button
+                            variant="outline"
+                            disabled={safeTicketPage <= 1}
+                            onClick={() => setTicketPage((p) => Math.max(1, p - 1))}
+                          >
+                            {t('adminMatches.prevPage')}
+                          </Button>
+                          <span className="font-mono">
+                            {t('adminMatches.paginationPage', {
+                              page: safeTicketPage,
+                              totalPages: ticketTotalPages,
+                            })}
+                          </span>
+                          <Button
+                            variant="outline"
+                            disabled={safeTicketPage >= ticketTotalPages}
+                            onClick={() =>
+                              setTicketPage((p) => Math.min(ticketTotalPages, p + 1))
+                            }
+                          >
+                            {t('adminMatches.nextPage')}
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
             )}
           </CardBody>

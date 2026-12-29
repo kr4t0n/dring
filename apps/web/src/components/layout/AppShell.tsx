@@ -40,9 +40,39 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="flex items-center gap-6">
             <NavLink
               to="/"
-              className="inline-flex items-center text-[19px] font-extrabold leading-none tracking-[-0.03em] text-ink"
+              aria-label="dring"
+              title="dring"
+              className="inline-flex items-center rounded-[8px] transition-opacity duration-control hover:opacity-80 focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-ink"
             >
-              dring
+              <svg
+                viewBox="0 0 64 64"
+                fill="none"
+                aria-hidden="true"
+                className="h-[30px] w-[30px] shrink-0"
+              >
+                <rect width="64" height="64" rx="14" fill="var(--nx-ink)" />
+                <circle
+                  cx="38.5"
+                  cy="32"
+                  r="13.5"
+                  stroke="var(--nx-muted)"
+                  strokeWidth="5.6"
+                />
+                <circle
+                  cx="25.5"
+                  cy="32"
+                  r="13.5"
+                  stroke="var(--nx-ink)"
+                  strokeWidth="9.4"
+                />
+                <circle
+                  cx="25.5"
+                  cy="32"
+                  r="13.5"
+                  stroke="var(--nx-paper)"
+                  strokeWidth="5.6"
+                />
+              </svg>
             </NavLink>
 
             <nav aria-label={t('app.primaryNavAria')} className="flex items-center gap-1">

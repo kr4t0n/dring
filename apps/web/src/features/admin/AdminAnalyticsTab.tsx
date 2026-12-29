@@ -69,9 +69,45 @@ function sideShare(row: PositionBiasRowDto, side: 'left' | 'right'): string {
 }
 
 function shortMatchLabel(name: string): string {
-  if (name.length <= 28) return name;
-  return `${name.slice(0, 27)}…`;
+  if (name.length <= 18) return name;
+  return `${name.slice(0, 17)}…`;
 }
+
+function formatHeaderWithGreek(text: string) {
+  const parts = text.split(/([ακ])/g);
+  if (parts.length === 1) return text;
+  return parts.map((part, idx) =>
+    part === 'α' || part === 'κ' ? (
+      <span key={idx} className="normal-case">
+        {part}
+      </span>
+    ) : (
+      <span key={idx}>{part}</span>
+    ),
+  );
+}
+
+const PIPELINE_STATUSES = [
+  'open',
+  'assigned',
+  'in_progress',
+  'submitted',
+  'approved',
+  'rejected',
+  'aborted',
+  'dropped',
+] as const;
+
+const PIPELINE_TONES: Record<(typeof PIPELINE_STATUSES)[number], string> = {
+  open: 'bg-mark-soft',
+  assigned: 'bg-mark-medium',
+  in_progress: 'bg-mark-medium',
+  submitted: 'bg-mark-strong',
+  approved: 'bg-ink',
+  rejected: 'bg-mark-quiet',
+  aborted: 'bg-mark-pale',
+  dropped: 'bg-mark-pale',
+};
 
 export function AdminAnalyticsTab() {
   const { t, locale, tTicketStatus, tRubricDimension } = useI18n();
@@ -120,12 +156,15 @@ export function AdminAnalyticsTab() {
           ...data.positionBias.byAnnotator.filter((a) => a.total >= 5).slice(0, 10),
         ];
 
-    return sourceRows.map((row) => ({
+    return sourceRows.map((row, idx) => ({
       segment: row.label,
+      emphasis: idx === 0,
       netAccounts:
         row.leftCount + row.rightCount > 0 ? Math.round(row.leftBiasPct * 10) / 10 : null,
     }));
   }, [data, positionBiasIsByMatch, t]);
+
+  const positionBiasHeight = Math.max(264, positionBiasSeries.length * 30 + 36);
 
   // Swap failures only (spotlight the failing raters instead of burying them under 60 rows of 100%)
   const swapFailures = useMemo(() => {
@@ -303,7 +342,7 @@ export function AdminAnalyticsTab() {
                       <TableHead numeric>{t('adminAnalytics.colAwaiting')}</TableHead>
                       <TableHead numeric>{t('adminAnalytics.colApproved')}</TableHead>
                       <TableHead numeric>{t('adminAnalytics.colAgreePct')}</TableHead>
-                      <TableHead numeric>{t('adminAnalytics.colAlpha')}</TableHead>
+                      <TableHead numeric>{formatHeaderWithGreek(t('adminAnalytics.colAlpha'))}</TableHead>
                       <TableHead numeric>{t('adminAnalytics.colSwap')}</TableHead>
                       <TableHead numeric>{t('adminAnalytics.colNetLr')}</TableHead>
                       <TableHead numeric>{t('adminAnalytics.colMedianPace')}</TableHead>
@@ -389,177 +428,134 @@ export function AdminAnalyticsTab() {
 
           <Rule />
 
-          {/* 2. Diagnostics Grid: Swap + Rubric Dimensions (Left) | Position Bias + Duration & Pipeline (Right) */}
-          <section className="grid grid-cols-1 gap-grid-gap xl:grid-cols-12">
-            {/* Left Column: Swap Consistency + Rubric Dimension Agreement */}
-            <div className="space-y-grid-gap xl:col-span-5">
-              <Card>
-                <CardTitle>{t('adminAnalytics.swapRateTitle')}</CardTitle>
-                <CardBody className="mt-2">
-                  <TickGauge
-                    data={
-                      data.swapConsistency.consistencyRate !== null
-                        ? {
-                            percent: Math.round(data.swapConsistency.consistencyRate),
-                            goalLabel: t('adminAnalytics.swapGoalLabel', {
-                              consistent: data.swapConsistency.consistentCount,
-                              total: data.swapConsistency.checkedPairCount,
-                            }),
-                          }
-                        : null
-                    }
-                    aria-label={t('adminAnalytics.swapAria')}
-                  />
+          {/* 2. Diagnostics Grid: Paired 2x2 Rows for Aligned Baselines & Clean Proportions */}
+          <section className="space-y-grid-gap">
+            {/* Row 1: Swap Consistency (Left) | Left vs. Right Position Bias (Right) */}
+            <div className="grid grid-cols-1 gap-grid-gap xl:grid-cols-12">
+              <Card className="flex h-full flex-col xl:col-span-5">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <CardTitle>{t('adminAnalytics.swapRateTitle')}</CardTitle>
+                  {data.swapConsistency.byAnnotator.length > 0 && (
+                    <span className="font-mono text-[10.5px] text-muted">
+                      {swapFailures.length > 0
+                        ? t('adminAnalytics.swapHeaderFailed', { count: swapFailures.length })
+                        : t('adminAnalytics.swapHeaderClean')}
+                    </span>
+                  )}
+                </div>
+                <CardBody className="mt-2 flex flex-1 flex-col">
+                  <div className="flex flex-1 items-center justify-center py-1">
+                    <TickGauge
+                      framed={false}
+                      height={244}
+                      data={
+                        data.swapConsistency.consistencyRate !== null
+                          ? {
+                              percent: Math.round(data.swapConsistency.consistencyRate),
+                              goalLabel: t('adminAnalytics.swapGoalLabel', {
+                                consistent: data.swapConsistency.consistentCount,
+                                total: data.swapConsistency.checkedPairCount,
+                              }),
+                            }
+                          : null
+                      }
+                      footnote={t('adminAnalytics.swapGaugeFootnote')}
+                      emptyLabel={t('adminAnalytics.swapEmptyLabel')}
+                      aria-label={t('adminAnalytics.swapAria')}
+                    />
+                  </div>
 
-                  <div className="mt-4 border-t border-grid pt-4">
-                    {swapFailures.length > 0 ? (
-                      <>
-                        <p className="mb-2 text-[9.5px] font-semibold uppercase tracking-[0.1em] text-muted">
-                          {t('adminAnalytics.swapFailuresHeading', {
-                            count: swapFailures.length,
+                  {(swapFailures.length > 0 || data.swapConsistency.byAnnotator.length > 0) && (
+                    <div className="mt-4 border-t border-grid pt-4">
+                      {swapFailures.length > 0 ? (
+                        <>
+                          <p className="mb-2 text-[9.5px] font-semibold uppercase tracking-[0.1em] text-muted">
+                            {t('adminAnalytics.swapFailuresHeading', {
+                              count: swapFailures.length,
+                            })}
+                          </p>
+                          <div className="overflow-x-auto">
+                            <Table className="min-w-[300px] table-fixed">
+                              <colgroup>
+                                <col className="w-[52%]" />
+                                <col className="w-[24%]" />
+                                <col className="w-[24%]" />
+                              </colgroup>
+                              <TableHeader>
+                                <TableRow>
+                                  <TableHead>{t('adminAnalytics.colAnnotator')}</TableHead>
+                                  <TableHead numeric>{t('adminAnalytics.colConsistent')}</TableHead>
+                                  <TableHead numeric>{t('adminAnalytics.colRate')}</TableHead>
+                                </TableRow>
+                              </TableHeader>
+                              <TableBody>
+                                {swapFailures.map((r) => (
+                                  <TableRow key={r.annotatorId}>
+                                    <TableCell
+                                      className="truncate font-medium text-ink"
+                                      title={r.annotatorName}
+                                    >
+                                      {r.annotatorName}
+                                    </TableCell>
+                                    <TableCell numeric className="whitespace-nowrap font-mono tabular-nums">
+                                      {r.consistentCount}/{r.checkedCount}
+                                    </TableCell>
+                                    <TableCell numeric className="whitespace-nowrap">
+                                      <span className="font-mono font-bold tabular-nums text-ink">
+                                        {fmtPct(r.consistencyRate)}
+                                      </span>
+                                    </TableCell>
+                                  </TableRow>
+                                ))}
+                              </TableBody>
+                            </Table>
+                          </div>
+                        </>
+                      ) : (
+                        <p className="text-[11.5px] text-muted">
+                          {t('adminAnalytics.swapAllPassed', {
+                            count: data.swapConsistency.byAnnotator.length,
                           })}
                         </p>
-                        <div className="overflow-x-auto">
-                          <Table className="min-w-[320px] table-fixed">
-                            <colgroup>
-                              <col className="w-[52%]" />
-                              <col className="w-[24%]" />
-                              <col className="w-[24%]" />
-                            </colgroup>
-                            <TableHeader>
-                              <TableRow>
-                                <TableHead>{t('adminAnalytics.colAnnotator')}</TableHead>
-                                <TableHead numeric>{t('adminAnalytics.colConsistent')}</TableHead>
-                                <TableHead numeric>{t('adminAnalytics.colRate')}</TableHead>
-                              </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                              {swapFailures.map((r) => (
-                                <TableRow key={r.annotatorId}>
-                                  <TableCell
-                                    className="truncate font-medium text-ink"
-                                    title={r.annotatorName}
-                                  >
-                                    {r.annotatorName}
-                                  </TableCell>
-                                  <TableCell numeric className="whitespace-nowrap">
-                                    {r.consistentCount}/{r.checkedCount}
-                                  </TableCell>
-                                  <TableCell numeric className="whitespace-nowrap">
-                                    <span className="font-mono font-bold text-ink">
-                                      {fmtPct(r.consistencyRate)}
-                                    </span>
-                                  </TableCell>
-                                </TableRow>
-                              ))}
-                            </TableBody>
-                          </Table>
-                        </div>
-                      </>
-                    ) : data.swapConsistency.byAnnotator.length > 0 ? (
-                      <p className="text-[11.5px] text-muted">
-                        {t('adminAnalytics.swapAllPassed', {
-                          count: data.swapConsistency.byAnnotator.length,
-                        })}
-                      </p>
-                    ) : null}
-                  </div>
-                </CardBody>
-              </Card>
-
-              <Card>
-                <CardTitle>{t('adminAnalytics.perDimAlpha')}</CardTitle>
-                <CardBody className="mt-3 overflow-x-auto">
-                  <Table className="min-w-[320px] table-fixed">
-                    <colgroup>
-                      <col className="w-[52%]" />
-                      <col className="w-[24%]" />
-                      <col className="w-[24%]" />
-                    </colgroup>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>{t('adminAnalytics.colRubricDimension')}</TableHead>
-                        <TableHead numeric>{t('adminAnalytics.colAgreePct')}</TableHead>
-                        <TableHead numeric>{t('adminAnalytics.colOrdinalAlpha')}</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {data.agreement.dimensionAgreement.map((r) => {
-                        const dimLabel = tRubricDimension(
-                          r.dimension,
-                          r.dimension.replaceAll('_', ' '),
-                        ).label;
-                        return (
-                          <TableRow key={r.dimension}>
-                            <TableCell
-                              className="truncate font-medium capitalize text-ink"
-                              title={dimLabel}
-                            >
-                              {dimLabel}
-                            </TableCell>
-                            <TableCell numeric className="whitespace-nowrap">
-                              {fmtPct(r.rawAgreement)}
-                            </TableCell>
-                            <TableCell numeric className="whitespace-nowrap">
-                              <span className="font-mono font-bold text-ink">
-                                {fmtMetric(r.krippendorffAlphaOrdinal)}
-                              </span>
-                            </TableCell>
-                          </TableRow>
-                        );
-                      })}
-                    </TableBody>
-                  </Table>
-
-                  {/* Choice Decisiveness Breakdown */}
-                  {data.choiceBreakdown.total > 0 && (
-                    <div className="mt-5 space-y-2.5 border-t border-grid pt-4">
-                      <p className="text-[9.5px] font-semibold uppercase tracking-[0.1em] text-muted">
-                        {t('adminAnalytics.choiceMixHeading', {
-                          total: data.choiceBreakdown.total,
-                        })}
-                      </p>
-                      <Progress
-                        label={t('adminAnalytics.choiceDecisive')}
-                        value={data.choiceBreakdown.decisive}
-                        max={data.choiceBreakdown.total}
-                        valueLabel={`${data.choiceBreakdown.decisive} (${data.choiceBreakdown.decisivePct.toFixed(1)}%)`}
-                      />
-                      <Progress
-                        label={t('adminAnalytics.choiceTie')}
-                        value={data.choiceBreakdown.tie}
-                        max={data.choiceBreakdown.total}
-                        valueLabel={`${data.choiceBreakdown.tie} (${data.choiceBreakdown.tiePct.toFixed(1)}%)`}
-                        quiet
-                      />
-                      <Progress
-                        label={t('adminAnalytics.choiceBothBad')}
-                        value={data.choiceBreakdown.bothBad}
-                        max={data.choiceBreakdown.total}
-                        valueLabel={`${data.choiceBreakdown.bothBad} (${data.choiceBreakdown.bothBadPct.toFixed(1)}%)`}
-                        quiet
-                      />
+                      )}
                     </div>
                   )}
                 </CardBody>
               </Card>
-            </div>
 
-            {/* Right Column: Position Bias by Match + Realistic Duration Distribution & Ticket Pipeline */}
-            <div className="space-y-grid-gap xl:col-span-7">
-              <Card>
-                <CardTitle>
-                  {positionBiasIsByMatch
-                    ? t('adminAnalytics.positionBiasByMatchTitle')
-                    : t('adminAnalytics.positionBiasTopAnnotatorsTitle')}
-                </CardTitle>
-                <CardBody className="mt-2">
+              <Card className="flex h-full flex-col xl:col-span-7">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1.5">
+                  <CardTitle>
+                    {positionBiasIsByMatch
+                      ? t('adminAnalytics.positionBiasByMatchTitle')
+                      : t('adminAnalytics.positionBiasTopAnnotatorsTitle')}
+                  </CardTitle>
+                  {positionBiasSeries.some((s) => s.netAccounts !== null) && (
+                    <div className="flex items-center gap-3.5 font-mono text-[10px] text-muted">
+                      <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                        <span
+                          className="h-2 w-2 rounded-[2px] bg-mark-quiet"
+                          aria-hidden="true"
+                        />
+                        ← {t('adminAnalytics.positionBiasLegendRight')}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                        <span className="h-2 w-2 rounded-[2px] bg-ink" aria-hidden="true" />
+                        {t('adminAnalytics.positionBiasLegendLeft')} →
+                      </span>
+                    </div>
+                  )}
+                </div>
+                <CardBody className="mt-3 flex flex-1 flex-col justify-center">
                   {positionBiasSeries.some((s) => s.netAccounts !== null) ? (
                     <DivergingBar
+                      framed={false}
                       data={positionBiasSeries}
+                      height={positionBiasHeight}
                       valueSuffix={t('adminAnalytics.positionBiasSuffix')}
-                      yAxisWidth={168}
+                      yAxisWidth={positionBiasIsByMatch ? 128 : 96}
                       formatValue={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}%`}
+                      formatAxisTick={(v) => `${v > 0 ? '+' : ''}${v}%`}
                       aria-label={t('adminAnalytics.positionBiasAria')}
                     />
                   ) : (
@@ -569,54 +565,297 @@ export function AdminAnalyticsTab() {
                   )}
                 </CardBody>
               </Card>
+            </div>
 
-              <Card>
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
+            {/* Row 2: Per-Dimension Alpha & Choice Mix (Left) | Duration Histogram & Ticket Pipeline (Right) */}
+            <div className="grid grid-cols-1 gap-grid-gap xl:grid-cols-12">
+              <Card className="flex h-full flex-col xl:col-span-5">
+                <CardTitle>{t('adminAnalytics.perDimAlpha')}</CardTitle>
+                <CardBody className="mt-3 flex flex-1 flex-col">
+                  <div className="overflow-x-auto">
+                    <Table className="min-w-[300px] table-fixed">
+                      <colgroup>
+                        <col className="w-[42%]" />
+                        <col className="w-[20%]" />
+                        <col className="w-[38%]" />
+                      </colgroup>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>{t('adminAnalytics.colRubricDimension')}</TableHead>
+                          <TableHead numeric>{t('adminAnalytics.colAgreePct')}</TableHead>
+                          <TableHead numeric>
+                            {formatHeaderWithGreek(t('adminAnalytics.colOrdinalAlpha'))}
+                          </TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {data.agreement.dimensionAgreement.map((r) => {
+                          const dimLabel = tRubricDimension(
+                            r.dimension,
+                            r.dimension.replaceAll('_', ' '),
+                          ).label;
+                          const clampedAlpha =
+                            r.krippendorffAlphaOrdinal !== null &&
+                            Number.isFinite(r.krippendorffAlphaOrdinal)
+                              ? Math.max(0, Math.min(1, r.krippendorffAlphaOrdinal))
+                              : 0;
+                          return (
+                            <TableRow key={r.dimension}>
+                              <TableCell
+                                className="truncate font-medium capitalize text-ink"
+                                title={dimLabel}
+                              >
+                                {dimLabel}
+                              </TableCell>
+                              <TableCell numeric className="whitespace-nowrap font-mono tabular-nums">
+                                {fmtPct(r.rawAgreement)}
+                              </TableCell>
+                              <TableCell numeric className="whitespace-nowrap">
+                                <div className="flex items-center justify-end gap-2">
+                                  <span
+                                    className="h-1.5 w-10 shrink-0 overflow-hidden rounded-full bg-plot-track"
+                                    aria-hidden="true"
+                                  >
+                                    <span
+                                      className="block h-full rounded-full bg-ink"
+                                      style={{ width: `${Math.round(clampedAlpha * 100)}%` }}
+                                    />
+                                  </span>
+                                  <span className="min-w-[3.25rem] shrink-0 text-right font-mono font-bold tabular-nums text-ink">
+                                    {fmtMetric(r.krippendorffAlphaOrdinal)}
+                                  </span>
+                                </div>
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })}
+                      </TableBody>
+                    </Table>
+                  </div>
+
+                  {/* Choice Decisiveness Breakdown */}
+                  {data.choiceBreakdown.total > 0 && (
+                    <div className="mt-auto border-t border-grid pt-4">
+                      <p className="text-[9.5px] font-semibold uppercase tracking-[0.1em] text-muted">
+                        {t('adminAnalytics.choiceMixHeading', {
+                          total: data.choiceBreakdown.total,
+                        })}
+                      </p>
+
+                      {/* 100% Monochrome Stacked Proportion Bar */}
+                      <div
+                        className="mt-2.5 flex h-2.5 w-full gap-[2px] overflow-hidden rounded-full bg-plot-track"
+                        aria-hidden="true"
+                      >
+                        {data.choiceBreakdown.decisive > 0 && (
+                          <div
+                            className="h-full bg-ink"
+                            style={{ width: `${data.choiceBreakdown.decisivePct}%` }}
+                            title={`${t('adminAnalytics.choiceDecisive')}: ${data.choiceBreakdown.decisive} (${data.choiceBreakdown.decisivePct.toFixed(1)}%)`}
+                          />
+                        )}
+                        {data.choiceBreakdown.tie > 0 && (
+                          <div
+                            className="h-full bg-mark-medium"
+                            style={{ width: `${data.choiceBreakdown.tiePct}%` }}
+                            title={`${t('adminAnalytics.choiceTie')}: ${data.choiceBreakdown.tie} (${data.choiceBreakdown.tiePct.toFixed(1)}%)`}
+                          />
+                        )}
+                        {data.choiceBreakdown.bothBad > 0 && (
+                          <div
+                            className="h-full bg-mark-pale"
+                            style={{ width: `${data.choiceBreakdown.bothBadPct}%` }}
+                            title={`${t('adminAnalytics.choiceBothBad')}: ${data.choiceBreakdown.bothBad} (${data.choiceBreakdown.bothBadPct.toFixed(1)}%)`}
+                          />
+                        )}
+                      </div>
+
+                      <div className="mt-3 grid grid-cols-3 gap-2">
+                        {(
+                          [
+                            {
+                              key: 'decisive',
+                              label: t('adminAnalytics.choiceDecisive'),
+                              count: data.choiceBreakdown.decisive,
+                              pct: data.choiceBreakdown.decisivePct,
+                              tone: 'bg-ink',
+                            },
+                            {
+                              key: 'tie',
+                              label: t('adminAnalytics.choiceTie'),
+                              count: data.choiceBreakdown.tie,
+                              pct: data.choiceBreakdown.tiePct,
+                              tone: 'bg-mark-medium',
+                            },
+                            {
+                              key: 'bothBad',
+                              label: t('adminAnalytics.choiceBothBad'),
+                              count: data.choiceBreakdown.bothBad,
+                              pct: data.choiceBreakdown.bothBadPct,
+                              tone: 'bg-mark-pale',
+                            },
+                          ] as const
+                        ).map((item) => {
+                          const active = item.count > 0;
+                          return (
+                            <div
+                              key={item.key}
+                              className={`rounded-[8px] border px-2.5 py-2 ${
+                                active ? 'border-border bg-paper' : 'border-grid'
+                              }`}
+                            >
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                                    active ? item.tone : 'bg-plot-track'
+                                  }`}
+                                  aria-hidden="true"
+                                />
+                                <p
+                                  className={`truncate text-[9.5px] tracking-[0.04em] ${
+                                    active ? 'text-muted' : 'text-mark-light'
+                                  }`}
+                                  title={item.label}
+                                >
+                                  {item.label}
+                                </p>
+                              </div>
+                              <div className="mt-1 flex items-baseline justify-between gap-1 font-mono tabular-nums">
+                                <span
+                                  className={`text-[14px] ${
+                                    active ? 'font-bold text-ink' : 'font-normal text-mark-quiet'
+                                  }`}
+                                >
+                                  {item.count}
+                                </span>
+                                <span
+                                  className={`text-[10px] ${
+                                    active ? 'text-muted' : 'text-mark-quiet'
+                                  }`}
+                                >
+                                  {item.pct.toFixed(1)}%
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </CardBody>
+              </Card>
+
+              <Card className="flex h-full flex-col xl:col-span-7">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1.5">
                   <CardTitle>{t('adminAnalytics.durationTitle')}</CardTitle>
                   {data.durationStats.count > 0 && (
-                    <p className="font-mono text-[10.5px] text-muted">
-                      {t('adminAnalytics.durationPercentiles', {
-                        p25: fmtDuration(data.durationStats.p25Sec, locale),
-                        median: fmtDuration(data.durationStats.medianSec, locale),
-                        p75: fmtDuration(data.durationStats.p75Sec, locale),
-                        p90: fmtDuration(data.durationStats.p90Sec, locale),
-                      })}
-                    </p>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[10.5px] tabular-nums text-muted">
+                      <span>
+                        {t('adminAnalytics.durationP25')}{' '}
+                        {fmtDuration(data.durationStats.p25Sec, locale)}
+                      </span>
+                      <span className="font-semibold text-ink">
+                        {t('adminAnalytics.durationMedianShort')}{' '}
+                        {fmtDuration(data.durationStats.medianSec, locale)}
+                      </span>
+                      <span>
+                        {t('adminAnalytics.durationP75')}{' '}
+                        {fmtDuration(data.durationStats.p75Sec, locale)}
+                      </span>
+                      <span>
+                        {t('adminAnalytics.durationP90')}{' '}
+                        {fmtDuration(data.durationStats.p90Sec, locale)}
+                      </span>
+                    </div>
                   )}
                 </div>
 
-                <CardBody className="mt-4">
+                <CardBody className="mt-4 flex flex-1 flex-col">
                   {data.durationStats.count > 0 ? (
-                    <div className="space-y-2.5">
-                      {data.durationStats.bins.map((bin) => {
-                        const pct =
-                          data.durationStats.count > 0
-                            ? ((bin.count / data.durationStats.count) * 100).toFixed(1)
-                            : '0.0';
-                        const isFastBin = bin.minSec === 0;
-                        const labelKey = DURATION_BIN_LABEL_KEYS[bin.label];
-                        return (
-                          <Progress
-                            key={bin.label}
-                            label={labelKey ? t(labelKey) : bin.label}
-                            value={bin.count}
-                            max={maxDurationBin}
-                            valueLabel={t('adminAnalytics.durationBinCount', {
-                              count: bin.count,
-                              pct,
-                            })}
-                            quiet={isFastBin && bin.count === 0}
+                    <div className="mb-5">
+                      <div className="space-y-2">
+                        {data.durationStats.bins.map((bin) => {
+                          const pctNum =
+                            data.durationStats.count > 0
+                              ? (bin.count / data.durationStats.count) * 100
+                              : 0;
+                          const widthPct =
+                            maxDurationBin > 0 ? (bin.count / maxDurationBin) * 100 : 0;
+                          const isMedianBin =
+                            data.durationStats.medianSec > 0 &&
+                            bin.minSec <= data.durationStats.medianSec &&
+                            (bin.maxSec === null || data.durationStats.medianSec < bin.maxSec);
+                          const labelKey = DURATION_BIN_LABEL_KEYS[bin.label];
+                          const binLabel = labelKey ? t(labelKey) : bin.label;
+                          const isEmpty = bin.count === 0;
+                          return (
+                            <div
+                              key={bin.label}
+                              className="grid grid-cols-[5.75rem_1fr_6.5rem] items-center gap-3"
+                            >
+                              <span
+                                className={`whitespace-nowrap font-mono text-[11px] tabular-nums ${
+                                  isMedianBin
+                                    ? 'font-semibold text-ink'
+                                    : isEmpty
+                                      ? 'text-mark-quiet'
+                                      : 'text-muted'
+                                }`}
+                              >
+                                {binLabel}
+                              </span>
+                              <div className="h-2.5 w-full overflow-hidden rounded-full bg-plot-track">
+                                {bin.count > 0 && (
+                                  <div
+                                    className={`h-full rounded-full ${
+                                      isMedianBin ? 'bg-ink' : 'bg-mark-medium'
+                                    }`}
+                                    style={{ width: `${Math.max(2, widthPct)}%` }}
+                                  />
+                                )}
+                              </div>
+                              <div className="flex items-baseline justify-end gap-1.5 whitespace-nowrap font-mono text-[11px] tabular-nums">
+                                <span
+                                  className={
+                                    isEmpty
+                                      ? 'font-normal text-mark-quiet'
+                                      : isMedianBin
+                                        ? 'font-bold text-ink'
+                                        : 'font-semibold text-ink'
+                                  }
+                                >
+                                  {bin.count}
+                                </span>
+                                <span
+                                  className={`w-[3.5rem] text-right text-[10.5px] ${
+                                    isEmpty ? 'text-mark-quiet' : 'text-muted'
+                                  }`}
+                                >
+                                  ({pctNum.toFixed(1)}%)
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-muted">
+                        <span className="inline-flex items-center gap-1.5">
+                          <span
+                            className="h-2 w-2 rounded-[2px] bg-ink"
+                            aria-hidden="true"
                           />
-                        );
-                      })}
-                      {data.durationStats.fastCount > 0 && (
-                        <p className="pt-1 font-mono text-[10.5px] text-muted">
-                          {t('adminAnalytics.durationFastWarning', {
-                            count: data.durationStats.fastCount,
-                            pct: data.durationStats.fastPct.toFixed(1),
-                          })}
-                        </p>
-                      )}
+                          {t('adminAnalytics.durationMedianBinLegend')}
+                        </span>
+                        {data.durationStats.fastCount > 0 && (
+                          <span>
+                            {t('adminAnalytics.durationFastWarning', {
+                              count: data.durationStats.fastCount,
+                              pct: data.durationStats.fastPct.toFixed(1),
+                            })}
+                          </span>
+                        )}
+                      </div>
                     </div>
                   ) : (
                     <EmptyState title={t('adminAnalytics.durationEmptyTitle')}>
@@ -624,34 +863,81 @@ export function AdminAnalyticsTab() {
                     </EmptyState>
                   )}
 
-                  <div className="mt-5 border-t border-grid pt-4">
-                    <p className="mb-2 text-[9.5px] font-medium uppercase tracking-[0.12em] text-muted">
+                  <div className="mt-auto border-t border-grid pt-4">
+                    <p className="text-[9.5px] font-semibold uppercase tracking-[0.1em] text-muted">
                       {t('adminAnalytics.pipelineBreakdown', {
                         count: data.overview.totalTickets,
                       })}
                     </p>
-                    <div className="grid grid-cols-2 gap-2 text-[11px] sm:grid-cols-4 lg:grid-cols-8">
-                      {(
-                        [
-                          'open',
-                          'assigned',
-                          'in_progress',
-                          'submitted',
-                          'approved',
-                          'rejected',
-                          'aborted',
-                          'dropped',
-                        ] as const
-                      ).map((status) => (
-                        <div key={status} className="rounded-[8px] border border-grid px-2.5 py-2">
-                          <p className="text-[9px] uppercase tracking-[0.08em] text-muted">
-                            {tTicketStatus(status)}
-                          </p>
-                          <p className="mt-0.5 font-mono text-[15px] font-bold text-ink">
-                            {data.overview.ticketStatusCounts[status] ?? 0}
-                          </p>
-                        </div>
-                      ))}
+
+                    {data.overview.totalTickets > 0 && (
+                      <div
+                        className="mt-2.5 flex h-2 w-full gap-[2px] overflow-hidden rounded-full bg-plot-track"
+                        aria-hidden="true"
+                      >
+                        {PIPELINE_STATUSES.map((status) => {
+                          const count = data.overview.ticketStatusCounts[status] ?? 0;
+                          if (count <= 0) return null;
+                          const share = (count / data.overview.totalTickets) * 100;
+                          return (
+                            <div
+                              key={status}
+                              className={`h-full ${PIPELINE_TONES[status]}`}
+                              style={{ width: `${share}%` }}
+                              title={`${tTicketStatus(status)}: ${count} (${share.toFixed(1)}%)`}
+                            />
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {PIPELINE_STATUSES.map((status) => {
+                        const count = data.overview.ticketStatusCounts[status] ?? 0;
+                        const active = count > 0;
+                        const share =
+                          data.overview.totalTickets > 0
+                            ? (count / data.overview.totalTickets) * 100
+                            : 0;
+                        return (
+                          <div
+                            key={status}
+                            className={`rounded-[8px] border px-2.5 py-2 ${
+                              active ? 'border-border bg-paper' : 'border-grid'
+                            }`}
+                          >
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                                  active ? PIPELINE_TONES[status] : 'bg-plot-track'
+                                }`}
+                                aria-hidden="true"
+                              />
+                              <p
+                                className={`truncate whitespace-nowrap text-[9.5px] uppercase tracking-[0.06em] ${
+                                  active ? 'text-muted' : 'text-mark-light'
+                                }`}
+                              >
+                                {tTicketStatus(status)}
+                              </p>
+                            </div>
+                            <div className="mt-1 flex items-baseline justify-between gap-1 font-mono tabular-nums">
+                              <span
+                                className={`text-[15px] ${
+                                  active ? 'font-bold text-ink' : 'font-normal text-mark-quiet'
+                                }`}
+                              >
+                                {count}
+                              </span>
+                              {active && (
+                                <span className="text-[10px] text-muted">
+                                  {share.toFixed(1)}%
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 </CardBody>

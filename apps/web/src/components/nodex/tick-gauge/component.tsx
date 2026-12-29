@@ -26,6 +26,9 @@ export interface TickGaugeProps {
   animate?: boolean;
   className?: string;
   'aria-label'?: string;
+  footnote?: string;
+  emptyLabel?: string;
+  framed?: boolean;
 }
 interface ProgressPoint {
   percent: number;
@@ -75,21 +78,21 @@ function ScaleMarks() {
   if (!xScale || !yScale) return null;
   return (
     <g pointerEvents="none" aria-hidden="true">
-      {[25, 50, 75, 100].map((percent) => {
+      {[0, 25, 50, 75, 100].map((percent) => {
         const angle = ((-195 + percent * 2.1) * Math.PI) / 180;
-        const x = xScale(97 * Math.cos(angle));
-        const y = yScale(-97 * Math.sin(angle));
+        const x = xScale(87 * Math.cos(angle));
+        const y = yScale(-87 * Math.sin(angle));
         return (
-          <g key={percent} data-nx-scale-mark={percent} opacity={0.8}>
-            <circle cx={x} cy={y} r={1} fill="var(--nx-markQuiet)" />
+          <g key={percent} data-nx-scale-mark={percent}>
             <text
               x={x}
               y={y}
               textAnchor="middle"
               dominantBaseline="central"
               fill="var(--nx-faint)"
-              fontSize="calc(var(--nx-type-axis-size) * 7 / 8)"
+              fontSize="calc(var(--nx-type-axis-size) * 8 / 8)"
               fontWeight="var(--nx-type-legend-weight)"
+              style={{ fontVariantNumeric: 'tabular-nums' }}
             >
               {percent}
             </text>
@@ -108,6 +111,9 @@ export function TickGauge({
   animate = true,
   className = '',
   'aria-label': label = 'Progress toward a goal',
+  footnote = 'ONE TICK = ONE PERCENT · PALE TICKS ARE WHAT REMAINS',
+  emptyLabel = 'No progress reading available.',
+  framed = true,
 }: TickGaugeProps) {
   const { ref, ...motion } = useChartMotion(animate);
   const id = useId();
@@ -120,39 +126,43 @@ export function TickGauge({
   return (
     <div
       ref={ref}
-      className={`nx-tick-gauge flex min-w-0 flex-col rounded-[var(--nx-radius-card)] bg-[var(--nx-bg)] [padding:var(--nx-space-cardPadding)] [font-family:var(--nx-font-sans)] text-[var(--nx-ink)] ${className}`}
+      className={`nx-tick-gauge flex min-w-0 flex-col [font-family:var(--nx-font-sans)] text-[var(--nx-ink)] ${
+        framed
+          ? 'rounded-[var(--nx-radius-card)] bg-[var(--nx-bg)] [padding:var(--nx-space-cardPadding)]'
+          : ''
+      } ${className}`}
       style={{ width: width ?? '100%', height, boxSizing: 'border-box' }}
       data-nx-chart="tick-gauge"
       data-nx-animated={motion.isAnimationActive}
     >
       {!available ? (
         <div
-          className="flex min-h-0 flex-1 items-center text-[var(--nx-muted)]"
+          className="flex min-h-0 flex-1 items-center justify-center py-8 text-[12px] text-[var(--nx-muted)]"
           role="status"
         >
-          No progress reading available.
+          {emptyLabel}
         </div>
       ) : (
         <div
           className={
             height === undefined
-              ? 'relative aspect-[560/360] min-h-[288px] w-full'
+              ? 'relative aspect-[560/320] min-h-[248px] w-full'
               : 'relative min-h-0 flex-1'
           }
         >
           <ResponsiveContainer
             width="100%"
             height="100%"
-            initialDimension={{ width: 540, height: 347 }}
+            initialDimension={{ width: 460, height: 260 }}
           >
             <ScatterChart
               accessibilityLayer
               title={label}
-              desc={`${percent}% ${data?.goalLabel ?? ''}. One tick is one percent; pale short ticks remain. Use an arrow key to inspect the reading.`}
+              desc={`${percent}% ${data?.goalLabel ?? ''}. ${footnote}`}
               className="[&_[tabindex]:focus-visible]:[outline:var(--nx-stroke-mark)_solid_var(--nx-ink)] [&_[tabindex]:focus:not(:focus-visible)]:outline-none"
-              margin={{ top: 10, bottom: 10, left: 0, right: 0 }}
+              margin={{ top: 6, bottom: 10, left: 0, right: 0 }}
             >
-              <RadialTallyAxes extent={134} yDomain={[-134 * 0.62, 134]} />
+              <RadialTallyAxes extent={130} yDomain={[-130 * 0.78, 130]} />
               <Tooltip
                 cursor={false}
                 isAnimationActive={false}
@@ -178,16 +188,18 @@ export function TickGauge({
           </ResponsiveContainer>
           <div
             data-nx-progress
-            className="pointer-events-none absolute inset-x-0 top-[52%] text-center text-[length:calc(var(--nx-type-plotValue-size)*40/17)] leading-none font-[number:var(--nx-type-pageTitle-weight)]"
+            className="pointer-events-none absolute inset-x-0 top-[40%] text-center font-mono text-[length:calc(var(--nx-type-plotValue-size)*42/17)] leading-none font-[number:var(--nx-type-pageTitle-weight)] tabular-nums"
           >
             {percent}%
           </div>
-          <div className="pointer-events-none absolute inset-x-0 top-[74%] text-center text-[length:calc(var(--nx-type-legend-size)*8/9)] leading-none font-[number:var(--nx-type-legend-weight)] text-[var(--nx-muted)]">
+          <div className="pointer-events-none absolute inset-x-0 top-[75%] text-center text-[11.5px] leading-none font-medium text-[var(--nx-muted)]">
             {data?.goalLabel}
           </div>
-          <div className="pointer-events-none absolute inset-x-0 bottom-1 text-center text-[length:calc(var(--nx-type-legend-size)*7/9)] leading-none font-[number:var(--nx-type-legend-weight)] text-[var(--nx-markQuiet)]">
-            ONE TICK = ONE PERCENT · PALE TICKS ARE WHAT REMAINS
-          </div>
+          {footnote ? (
+            <div className="pointer-events-none absolute inset-x-0 bottom-1 text-center text-[9.5px] leading-none tracking-[0.06em] text-[var(--nx-markQuiet)]">
+              {footnote}
+            </div>
+          ) : null}
         </div>
       )}
     </div>

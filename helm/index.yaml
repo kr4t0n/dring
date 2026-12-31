@@ -2,8 +2,34 @@ apiVersion: v1
 entries:
   dring:
   - apiVersion: v2
+    appVersion: 0.0.14
+    created: "2026-12-31T08:18:50.275263875Z"
+    description: 'dring (Design Arena) — internal blind pairwise evaluation platform
+      for comparing model-generated design artifacts. This chart deploys the control
+      plane (Fastify API + React web SPA). PostgreSQL and S3-compatible object storage
+      (AWS S3, Cloudflare R2, MinIO, RustFS) are intentionally NOT bundled — point
+      at your own managed or in-cluster instances via `externalDatabase` and `objectStore`. '
+    digest: bfeca2c4bb767d8193a72be2ccb3cca3effc5c95939662c60470449e8bd86f9d
+    home: https://github.com/kr4t0n/dring
+    keywords:
+    - dring
+    - design-arena
+    - evaluation
+    - slides
+    - benchmark
+    maintainers:
+    - name: kr4t0n
+      url: https://github.com/kr4t0n
+    name: dring
+    sources:
+    - https://github.com/kr4t0n/dring
+    type: application
+    urls:
+    - https://kr4t0n.github.io/dring/helm/dring-0.1.16.tgz
+    version: 0.1.16
+  - apiVersion: v2
     appVersion: 0.0.13
-    created: "2026-12-29T03:56:13.563182642Z"
+    created: "2026-12-31T08:18:50.274765712Z"
     description: 'dring (Design Arena) — internal blind pairwise evaluation platform
       for comparing model-generated design artifacts. This chart deploys the control
       plane (Fastify API + React web SPA). PostgreSQL and S3-compatible object storage
@@ -29,7 +55,7 @@ entries:
     version: 0.1.15
   - apiVersion: v2
     appVersion: 0.0.12
-    created: "2026-12-29T03:56:13.561588722Z"
+    created: "2026-12-31T08:18:50.274243963Z"
     description: 'dring (Design Arena) — internal blind pairwise evaluation platform
       for comparing model-generated design artifacts. This chart deploys the control
       plane (Fastify API + React web SPA). PostgreSQL and S3-compatible object storage
@@ -55,7 +81,7 @@ entries:
     version: 0.1.14
   - apiVersion: v2
     appVersion: 0.0.11
-    created: "2026-12-29T03:56:13.560027524Z"
+    created: "2026-12-31T08:18:50.273069976Z"
     description: 'dring (Design Arena) — internal blind pairwise evaluation platform
       for comparing model-generated design artifacts. This chart deploys the control
       plane (Fastify API + React web SPA). PostgreSQL and S3-compatible object storage
@@ -81,7 +107,7 @@ entries:
     version: 0.1.13
   - apiVersion: v2
     appVersion: 0.0.10
-    created: "2026-12-29T03:56:13.556536402Z"
+    created: "2026-12-31T08:18:50.272603089Z"
     description: 'dring (Design Arena) — internal blind pairwise evaluation platform
       for comparing model-generated design artifacts. This chart deploys the control
       plane (Fastify API + React web SPA). PostgreSQL and S3-compatible object storage
@@ -107,7 +133,7 @@ entries:
     version: 0.1.12
   - apiVersion: v2
     appVersion: 0.0.9
-    created: "2026-12-29T03:56:13.555157939Z"
+    created: "2026-12-31T08:18:50.272123493Z"
     description: 'dring (Design Arena) — internal blind pairwise evaluation platform
       for comparing model-generated design artifacts. This chart deploys the control
       plane (Fastify API + React web SPA). PostgreSQL and S3-compatible object storage
@@ -133,7 +159,7 @@ entries:
     version: 0.1.11
   - apiVersion: v2
     appVersion: 0.0.8
-    created: "2026-12-29T03:56:13.553756396Z"
+    created: "2026-12-31T08:18:50.271651989Z"
     description: 'dring (Design Arena) — internal blind pairwise evaluation platform
       for comparing model-generated design artifacts. This chart deploys the control
       plane (Fastify API + React web SPA). PostgreSQL and S3-compatible object storage
@@ -159,7 +185,7 @@ entries:
     version: 0.1.10
   - apiVersion: v2
     appVersion: 0.0.7
-    created: "2026-12-29T03:56:13.578510928Z"
+    created: "2026-12-31T08:18:50.279554241Z"
     description: 'dring (Design Arena) — internal blind pairwise evaluation platform
       for comparing model-generated design artifacts. This chart deploys the control
       plane (Fastify API + React web SPA). PostgreSQL and S3-compatible object storage
@@ -185,7 +211,7 @@ entries:
     version: 0.1.9
   - apiVersion: v2
     appVersion: 0.0.7
-    created: "2026-12-29T03:56:13.577029722Z"
+    created: "2026-12-31T08:18:50.279094355Z"
     description: 'dring (Design Arena) — internal blind pairwise evaluation platform
       for comparing model-generated design artifacts. This chart deploys the control
       plane (Fastify API + React web SPA). PostgreSQL and S3-compatible object storage
@@ -211,7 +237,7 @@ entries:
     version: 0.1.8
   - apiVersion: v2
     appVersion: 0.0.6
-    created: "2026-12-29T03:56:13.57353331Z"
+    created: "2026-12-31T08:18:50.278329723Z"
     description: 'dring (Design Arena) — internal blind pairwise evaluation platform
       for comparing model-generated design artifacts. This chart deploys the control
       plane (Fastify API + React web SPA). PostgreSQL and S3-compatible object storage
@@ -237,7 +263,7 @@ entries:
     version: 0.1.7
   - apiVersion: v2
     appVersion: 0.0.5
-    created: "2026-12-29T03:56:13.570201662Z"
+    created: "2026-12-31T08:18:50.277508056Z"
     description: 'dring (Design Arena) — internal blind pairwise evaluation platform
       for comparing model-generated design artifacts. This chart deploys the control
       plane (Fastify API + React web SPA). PostgreSQL and S3-compatible object storage
@@ -263,7 +289,7 @@ entries:
     version: 0.1.6
   - apiVersion: v2
     appVersion: 0.0.4
-    created: "2026-12-29T03:56:13.568790807Z"
+    created: "2026-12-31T08:18:50.2770688Z"
     description: 'dring (Design Arena) — internal blind pairwise evaluation platform
       for comparing model-generated design artifacts. This chart deploys the control
       plane (Fastify API + React web SPA). PostgreSQL and S3-compatible object storage
@@ -289,7 +315,7 @@ entries:
     version: 0.1.5
   - apiVersion: v2
     appVersion: 0.0.3
-    created: "2026-12-29T03:56:13.567319115Z"
+    created: "2026-12-31T08:18:50.276611968Z"
     description: 'dring (Design Arena) — internal blind pairwise evaluation platform
       for comparing model-generated design artifacts. This chart deploys the control
       plane (Fastify API + React web SPA). PostgreSQL and S3-compatible object storage
@@ -315,7 +341,7 @@ entries:
     version: 0.1.4
   - apiVersion: v2
     appVersion: 0.0.2
-    created: "2026-12-29T03:56:13.565965441Z"
+    created: "2026-12-31T08:18:50.276170529Z"
     description: 'dring (Design Arena) — internal blind pairwise evaluation platform
       for comparing model-generated design artifacts. This chart deploys the control
       plane (Fastify API + React web SPA). PostgreSQL and S3-compatible object storage
@@ -341,7 +367,7 @@ entries:
     version: 0.1.3
   - apiVersion: v2
     appVersion: 0.0.1
-    created: "2026-12-29T03:56:13.56456346Z"
+    created: "2026-12-31T08:18:50.275713707Z"
     description: 'dring (Design Arena) — internal blind pairwise evaluation platform
       for comparing model-generated design artifacts. This chart deploys the control
       plane (Fastify API + React web SPA). PostgreSQL and S3-compatible object storage
@@ -367,7 +393,7 @@ entries:
     version: 0.1.2
   - apiVersion: v2
     appVersion: 0.1.0
-    created: "2026-12-29T03:56:13.55236343Z"
+    created: "2026-12-31T08:18:50.271166544Z"
     description: 'dring (Design Arena) — internal blind pairwise evaluation platform
       for comparing model-generated design artifacts. This chart deploys the control
       plane (Fastify API + React web SPA). PostgreSQL and S3-compatible object storage
@@ -393,7 +419,7 @@ entries:
     version: 0.1.1
   - apiVersion: v2
     appVersion: 0.1.0
-    created: "2026-12-29T03:56:13.550926079Z"
+    created: "2026-12-31T08:18:50.270628691Z"
     description: 'dring (Design Arena) — internal blind pairwise evaluation platform
       for comparing model-generated design artifacts. This chart deploys the control
       plane (Fastify API + React web SPA). PostgreSQL and S3-compatible object storage
@@ -417,4 +443,4 @@ entries:
     urls:
     - https://kr4t0n.github.io/dring/helm/dring-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-29T03:56:13.549338636Z"
+generated: "2026-12-31T08:18:50.2699318Z"
